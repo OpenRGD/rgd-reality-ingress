@@ -28,11 +28,14 @@ MAX_ROWS = 60
 MAX_LINE_BYTES = 4096  # includes LF
 MAX_SPOOL_BYTES = 256 * 1024
 MAX_PLANNED_WRITE_BYTES = 512 * 1024
+# Explicit producer labels, not a wildcard version range. Keep the
+# historical GENERALIZED alias for the a4 fixtures/consumers.
+GENERALIZED = "rgd-imu/0.1.0a4:IMU-FOUNDATION-01D-candidate"
+GENERALIZED_A5 = "rgd-imu/0.1.0a5:IMU-FOUNDATION-01D-candidate"
+GENERALIZED_PROFILES = frozenset({GENERALIZED, GENERALIZED_A5})
 PRODUCERS = frozenset({
     "paky-01/imu_publish.py:IMU-RI-01-candidate",
-    "rgd-imu/0.1.0a4:IMU-FOUNDATION-01D-candidate",
-})
-GENERALIZED = "rgd-imu/0.1.0a4:IMU-FOUNDATION-01D-candidate"
+}) | GENERALIZED_PROFILES
 _SOURCE_KEYS = frozenset({"source_id_str", "modality_str", "reference_frame_id_str",
                           "sample_sequence_uint", "session_id_str"})
 _STAMP_KEYS = frozenset({"received_monotonic_ns", "received_unix_estimate_ns",
@@ -209,6 +212,14 @@ def _completion(report, scope, limits):
              "COMPLETION_COUNT_INVALID")
     _require(type(report.get("enqueued")) is int
              and report["enqueued"] == count, "COMPLETION_COUNT_INVALID")
+    # a5's completion digest checks the ORIGINAL JSONL bytes, including LF,
+    # against the supplied producer report, not a signature or attestation.
+    # Preserve the legacy Paky/a4 report contract unchanged.
+    if scope.producer == GENERALIZED_A5:
+        _require("written_bytes" in report, "COMPLETION_BYTES_REQUIRED")
+        digest = report.get("sha256")
+        _require(type(digest) is str and re.fullmatch(r"[0-9a-f]{64}", digest) is not None,
+                 "COMPLETION_DIGEST_REQUIRED")
     if "written_bytes" in report:
         n = report["written_bytes"]
         _require(type(n) is int and 0 < n <= limits.max_spool_bytes,
@@ -233,6 +244,9 @@ def _read_spool(directory, scope, report, limits):
     _require(raw and raw.endswith(b"\n"), "UNTERMINATED_OR_EMPTY_SPOOL")
     if "written_bytes" in report:
         _require(report["written_bytes"] == len(raw), "COMPLETION_BYTES_MISMATCH")
+    if scope.producer == GENERALIZED_A5:
+        _require(hashlib.sha256(raw).hexdigest() == report["sha256"],
+                 "COMPLETION_DIGEST_MISMATCH")
     return raw
 
 
@@ -270,7 +284,7 @@ def _validate_row(row, scope):
     _require(stamp["clock_domain_ref"] == domain and stamp["source_time"] is None
              and stamp["receive_timestamp_method"] == "userspace_after_existing_WIT_serial_read",
              "RECEIPT_PROFILE_MISMATCH")
-    allowed = _WRAPPER_KEYS | (_EXTRA_KEYS if scope.producer == GENERALIZED else frozenset())
+    allowed = _WRAPPER_KEYS | (_EXTRA_KEYS if scope.producer in GENERALIZED_PROFILES else frozenset())
     _require(_keys(wrapper, allowed), "UNSUPPORTED_IMU_REPRESENTATION")
     _require(wrapper["console_delivery_status"] == "accepted_http_202"
              and wrapper["source_kind_claim"] == "physical"
@@ -292,7 +306,7 @@ def _validate_row(row, scope):
     temp = sample["temperature_c"]
     _require(temp is None or (type(temp) in (int, float) and math.isfinite(temp)),
              "INVALID_TEMPERATURE")
-    if scope.producer == GENERALIZED:
+    if scope.producer in GENERALIZED_PROFILES:
         ages = wrapper["component_receipt_ages_ns"]
         _require(wrapper["assembly_policy"] in ("legacy-reuse-within-window", "strict-no-reuse")
                  and wrapper["synchronized"] is False
