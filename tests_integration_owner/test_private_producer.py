@@ -3,6 +3,7 @@
 Requires an explicit clean pinned private producer checkout. Imports its
 existing synthetic test helpers only. No serial/HTTP or actual robot data.
 """
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from reality_ingress.bounded_intake import SourceScope,preview_spool,apply_spool
+from reality_ingress.bounded_intake import (
+    SourceScope, preview_spool, apply_spool, GENERALIZED, GENERALIZED_A5,
+)
 from reality_ingress.evidence import EvidenceStore
 from reality_ingress.consumer_ref import verified_ref_from_store
 from reality_ingress.evidence_access import LocalEvidenceReader
@@ -29,6 +32,10 @@ PINS={
     "imu":("b8fd0b714098780792c9e16aa1b00ac3d583b037",
            {"src/rgd_imu/ri_export.py":"8d73c81bd11bcf19395f26ba15ec722f83337f63",
             "tests/test_ri_export.py":"218526fa77c08731e52b54b2204d7b97639afc96"}),
+    "imu-a5":("50f2337c6514c3dff925bf67c3c51f4ebc7addfc",
+              {"src/rgd_imu/ri_export.py":"8ae263d6b8a3c17da66b3e27a350426cd9bc10a3",
+               "tests/test_ri_export.py":"218526fa77c08731e52b54b2204d7b97639afc96",
+               "pyproject.toml":"23669976d125f1ea90d30c8ead931bd6f6e76bc1"}),
 }
 
 class PrivateOwnerRehearsal(unittest.TestCase):
@@ -72,6 +79,12 @@ class PrivateOwnerRehearsal(unittest.TestCase):
             self.assertRegex(report["filename"],r"^imu-[0-9a-f]{32}\.jsonl$")
             raw=(folder/report["filename"]).read_bytes()
             row=json.loads(raw.splitlines()[0]);s=row["payload"]["console_ingest_sample"]
+            expected_label = {"paky":"paky-01/imu_publish.py:IMU-RI-01-candidate",
+                              "imu":GENERALIZED,"imu-a5":GENERALIZED_A5}[kind]
+            self.assertEqual(row["producer_str"],expected_label)
+            if kind == "imu-a5":
+                self.assertEqual(report["sha256"],hashlib.sha256(raw).hexdigest())
+                self.assertEqual(report["written_bytes"],len(raw))
             # Synthetic fixture labels only. The physical pilot must configure
             # scope independently from the spool under operator review.
             scope=SourceScope(row["producer_str"],s["robot_id"],s["sensor_id"],
@@ -80,6 +93,15 @@ class PrivateOwnerRehearsal(unittest.TestCase):
             p=preview_spool(folder,scope,report)
             self.assertEqual(p.status,"PREVIEW",p)
             store=EvidenceStore(tmp/"store")
+            if kind == "imu-a5":
+                # Verify the real producer report, not a digest substituted by
+                # this test. Reject absent/wrong hash even with good preview.
+                for bad in ({k:v for k,v in report.items() if k!="sha256"},
+                            dict(report,sha256="0"*64)):
+                    self.assertEqual(preview_spool(folder,scope,bad).status,"REJECTED")
+                    self.assertEqual(apply_spool(store,folder,scope,bad,
+                        expected_spool_sha256=p.spool_sha256).status,"REJECTED")
+                self.assertEqual(list(store.observations.iterdir()),[])
             applied=apply_spool(store,folder,scope,report,expected_spool_sha256=p.spool_sha256)
             self.assertEqual((applied.status,applied.created),("IMPORTED",2))
             repeat=apply_spool(store,folder,scope,report,expected_spool_sha256=p.spool_sha256)
