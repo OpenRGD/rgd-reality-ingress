@@ -117,3 +117,52 @@ class OwnerRouteTests(unittest.TestCase):
         payload=upload()
         self.assertEqual(encode_upload(payload),console.encode_upload(payload))
         self.assertEqual(json.loads(encode_upload(payload)),payload)
+
+    @unittest.skipUnless(PRIVATE_IMU,"private client owner-local only")
+    def test_actual_client_send_success_and_lost_ack(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from rgd_imu import console
+        token = "synthetic-client-token-not-a-real-secret"
+        payload = upload()
+        for lost in (False, True):
+            with self.subTest(lost_ack=lost):
+                captured = {}
+                owner = self
+                class LocalFixtureConnection:
+                    def __init__(self, host, port, timeout):
+                        owner.assertEqual((host, port), ("127.0.0.1", 8088))
+                        owner.assertEqual(timeout, console.HTTP_TIMEOUT_SECONDS)
+
+                    def request(self, method, path, *, body, headers):
+                        owner.assertEqual((method, path), ("POST", console.REQUEST_PATH))
+                        owner.assertEqual(headers["X-OpenRGD-IMU-Token"], token)
+                        owner.assertEqual(headers["Content-Type"], "application/json")
+                        owner.assertNotIn("body", captured)
+                        captured["body"] = body
+                        captured["acceptance"] = execute([case(body)])[0]
+
+                    def getresponse(self):
+                        if lost:
+                            raise OSError("synthetic lost acknowledgement")
+                        return SimpleNamespace(status=captured["acceptance"]["status"],
+                                               close=lambda: None)
+
+                    def close(self):
+                        pass
+
+                with patch.object(console.http.client, "HTTPConnection", LocalFixtureConnection):
+                    client = console.ConsoleClient(console.ENDPOINT, token)
+                    if lost:
+                        with self.assertRaises(console.DeliveryError):
+                            client.send(payload)
+                        ack = 0
+                    else:
+                        client.send(payload)
+                        ack = 202
+                self.assertEqual(captured["body"], console.encode_upload(payload))
+                self.assertEqual(captured["acceptance"]["status"], 202)
+                result = review_pair(SCOPE, *halves(captured["body"], captured["acceptance"], ack))
+                self.assertEqual(result.status, "REFUSED" if lost else "PAIR_MATCH_ONLY")
+                if lost:
+                    self.assertEqual(result.reason, "SOURCE_ACK_MISSING")
