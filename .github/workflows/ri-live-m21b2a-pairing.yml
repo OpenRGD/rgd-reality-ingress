@@ -1,0 +1,82 @@
+name: RI M2.1B.2A original-normalized pairing
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  local-pair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Frozen parent and additive paths
+        run: |
+          git cat-file -e d1295346378d15ea4a2f8bdc71870179bbc227c7^{commit} || git fetch --no-tags origin d1295346378d15ea4a2f8bdc71870179bbc227c7
+          git merge-base --is-ancestor d1295346378d15ea4a2f8bdc71870179bbc227c7 HEAD
+          python - <<'PY'
+          import subprocess
+          parent="d1295346378d15ea4a2f8bdc71870179bbc227c7"
+          expected={
+              "src/reality_ingress/live_pairing.py",
+              "tests_live_pairing/test_live_pairing.py",
+              "tests_live_pairing/console_route_probe.rs",
+              "tests_live_pairing_external/test_owner_pairing.py",
+              ".github/workflows/ri-live-m21b2a-pairing.yml",
+              "docs/RI-LIVE-M21B2A-PAIRING.md",
+          }
+          delta=subprocess.check_output(["git","diff","--name-status",parent,"HEAD"],text=True).splitlines()
+          if set(delta)!={"A\t"+p for p in expected}:
+              raise SystemExit("unexpected scope: "+str(delta))
+          PY
+      - name: Local normal and optimized tests
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m unittest discover -s tests_live_pairing -v
+          python -O -m unittest discover -s tests_live_pairing -v
+  actual-console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONPATH: ${{ github.workspace }}/src
+      CONSOLE_CHECKOUT: ${{ github.workspace }}/.upstream/console
+      RI_CONSOLE_PAIR_PROBE: ${{ github.workspace }}/.upstream/console/services/api/target/debug/examples/ri_pair_probe
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: OpenRGD/rgd-console
+          ref: b331dd32415eeda0d107676920a6dea91170cc4f
+          path: .upstream/console
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify actual owner source and stage test-only example
+        run: |
+          test "$(git -C "$CONSOLE_CHECKOUT" rev-parse HEAD)" = b331dd32415eeda0d107676920a6dea91170cc4f
+          test "$(git hash-object "$CONSOLE_CHECKOUT/services/api/src/imu.rs")" = 667875c7e5e9596fba8220030d8f0096052dbbab
+          test "$(git hash-object "$CONSOLE_CHECKOUT/services/api/src/routes.rs")" = 4da0ec3f13497406ffafa519ae09cb61e107ea1f
+          mkdir -p "$CONSOLE_CHECKOUT/services/api/examples"
+          test ! -e "$CONSOLE_CHECKOUT/services/api/examples/ri_pair_probe.rs"
+          cp tests_live_pairing/console_route_probe.rs "$CONSOLE_CHECKOUT/services/api/examples/ri_pair_probe.rs"
+          cargo build --manifest-path "$CONSOLE_CHECKOUT/services/api/Cargo.toml" --example ri_pair_probe
+      - name: Actual sequential receiver and synthetic source cases
+        run: |
+          python -m unittest discover -s tests_live_pairing_external -v
+          python -O -m unittest discover -s tests_live_pairing_external -v
