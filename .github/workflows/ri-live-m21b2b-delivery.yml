@@ -1,0 +1,50 @@
+name: RI M2.1B.2B bounded logical delivery
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  delivery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Exact B.2A parent and explicitly reviewed successor delta
+        run: |
+          git cat-file -e fa5a48b5bad41041ccb110a55b990ea9a46d9650^{commit} || git fetch --no-tags origin fa5a48b5bad41041ccb110a55b990ea9a46d9650
+          git merge-base --is-ancestor fa5a48b5bad41041ccb110a55b990ea9a46d9650 HEAD
+          python - <<'PY'
+          import subprocess
+          parent="fa5a48b5bad41041ccb110a55b990ea9a46d9650"
+          expected={
+              "A\tsrc/reality_ingress/live_delivery.py",
+              "A\ttests_live_delivery/test_live_delivery.py",
+              "A\ttests_live_delivery_external/test_owner_delivery.py",
+              "A\tdocs/RI-LIVE-M21B2B-DELIVERY.md",
+              "A\t.github/workflows/ri-live-m21b2b-delivery.yml",
+              "M\t.github/workflows/ri-live-m21b2a-pairing.yml",
+          }
+          actual=set(subprocess.check_output(["git","diff","--name-status",parent,"HEAD"],text=True).splitlines())
+          if actual != expected:
+              raise SystemExit("unexpected successor delta: "+str(actual))
+          PY
+      - name: Synthetic delivery and original B.2A regressions
+        env:
+          PYTHONPATH: src:tests_live_pairing
+        run: |
+          python -m unittest discover -s tests_live_delivery -v
+          python -O -m unittest discover -s tests_live_delivery -v
+          python -m unittest discover -s tests_live_pairing -v
+          python -O -m unittest discover -s tests_live_pairing -v
