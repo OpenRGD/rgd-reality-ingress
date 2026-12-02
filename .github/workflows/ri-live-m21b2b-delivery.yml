@@ -21,25 +21,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Exact B.2A parent and explicitly reviewed successor delta
+      - name: Exact historical A/B and reviewed C successor
         run: |
-          git cat-file -e fa5a48b5bad41041ccb110a55b990ea9a46d9650^{commit} || git fetch --no-tags origin fa5a48b5bad41041ccb110a55b990ea9a46d9650
-          git merge-base --is-ancestor fa5a48b5bad41041ccb110a55b990ea9a46d9650 HEAD
-          python - <<'PY'
-          import subprocess
-          parent="fa5a48b5bad41041ccb110a55b990ea9a46d9650"
-          expected={
-              "A\tsrc/reality_ingress/live_delivery.py",
-              "A\ttests_live_delivery/test_live_delivery.py",
-              "A\ttests_live_delivery_external/test_owner_delivery.py",
-              "A\tdocs/RI-LIVE-M21B2B-DELIVERY.md",
-              "A\t.github/workflows/ri-live-m21b2b-delivery.yml",
-              "M\t.github/workflows/ri-live-m21b2a-pairing.yml",
-          }
-          actual=set(subprocess.check_output(["git","diff","--name-status",parent,"HEAD"],text=True).splitlines())
-          if actual != expected:
-              raise SystemExit("unexpected successor delta: "+str(actual))
-          PY
+          for ref in d1295346378d15ea4a2f8bdc71870179bbc227c7 fa5a48b5bad41041ccb110a55b990ea9a46d9650 3430f4c8267fb0879c4f69692479325d869b3741; do
+            git cat-file -e "$ref^{commit}" || git fetch --no-tags origin "$ref"
+          done
+          python scripts/check_live_lease_scope.py
       - name: Synthetic delivery and original B.2A regressions
         env:
           PYTHONPATH: src:tests_live_pairing

@@ -1,4 +1,4 @@
-"""M2.1B.2B — caller-pumped, synthetic-only bounded logical delivery.
+"""M2.1B.2B/C — caller-pumped, synthetic-only bounded logical delivery.
 
 The trusted fixture owner supplies complete pairs, an explicit fixture recipient
 and monotonic test ticks. This is not a wire ABI, real clock qualification,
@@ -15,6 +15,8 @@ from .live_pairing import (
     MAX_COUNTER, MAX_RECORD_BYTES, OrderedPairReview, PairScope,
     ReceiverAcceptance, SourceOffer,
 )
+
+from .live_lease import FixtureLeaseGate
 
 MAX_SLOTS = 8
 MAX_RETAINED_BYTES = MAX_SLOTS * 2 * MAX_RECORD_BYTES
@@ -94,6 +96,7 @@ class TakeResult:
     decision_eligible: bool = False
     grants_authority: bool = False
     actuation_enabled: bool = False
+    lease_checked_fixture: bool = False
 
 
 @dataclass(frozen=True)
@@ -117,6 +120,7 @@ class PortStats:
     # In this increment there is no split join or asynchronous transfer.
     pending_slots: int = 0
     in_flight_slots: int = 0
+    lease_window_refused: int = 0
 
 
 class ConsumerEndpoint(_LocalOnly):
@@ -140,9 +144,11 @@ class BoundedDeliveryLab(_LocalOnly):
     At most eight complete pairs are retained; incomplete pairs are refused,
     not staged. A synchronous take relinquishes ownership of the returned copy.
     No queued pending halves, in-flight reservations or automatic clock polling.
-    B.2C/D must add and independently test actual authority and lifecycle semantics.
+    B.2C adds an opt-in independent fixture lease gate; B.2D and actual authority
+    and lifecycle semantics remain separate. B.2B is historical synthetic only.
     """
-    def __init__(self, scope, recipient, *, start_ns, fixture_only):
+    def __init__(self, scope, recipient, *, start_ns, fixture_only,
+                 authority_mode="B2B_FIXTURE", lease_gate=None):
         if fixture_only is not True:
             raise ValueError("explicit synthetic fixture mode required")
         if (type(recipient) is not FixtureRecipient
@@ -151,7 +157,16 @@ class BoundedDeliveryLab(_LocalOnly):
             raise ValueError("invalid fixture recipient")
         if not _uint(start_ns, 1) or start_ns > MAX_COUNTER - SESSION_NS:
             raise ValueError("invalid fixture start")
+        if type(authority_mode) is not str or not (
+                (authority_mode == "B2B_FIXTURE" and lease_gate is None)
+                or (authority_mode == "B2C_FIXTURE" and type(lease_gate) is FixtureLeaseGate)):
+            raise ValueError("explicit matching fixture authority mode required")
         self._review = OrderedPairReview(scope)  # actual B.2A scope + order gate
+        if lease_gate is not None:
+            lease_gate._attach(scope, recipient.runtime_id, recipient.session_id,
+                               recipient.purpose, start_ns, start_ns + SESSION_NS)
+        self._lease_gate = lease_gate
+        self._authority_checking = False
         self._scope = scope
         self._recipient = recipient
         self._thread = current_thread()
@@ -167,7 +182,7 @@ class BoundedDeliveryLab(_LocalOnly):
         self._counts = dict(attempted=0, accepted_offers=0, paired=0, enqueued=0,
                             refused=0, overflow=0, age_refused=0, delivered=0,
                             expired=0, terminal_discarded=0, high_water_slots=0,
-                            high_water_bytes=0)
+                            high_water_bytes=0, lease_window_refused=0)
 
     def _owner_thread(self):
         return current_thread() is self._thread
@@ -175,6 +190,33 @@ class BoundedDeliveryLab(_LocalOnly):
     def _require_owner(self):
         if not self._owner_thread():
             raise RuntimeError("foreign fixture thread")
+        if self._authority_checking:
+            self._terminate("AUTHORITY_REENTRY")
+            raise RuntimeError("reentrant authority callback")
+
+    def _check_authority(self):
+        if self._terminal:
+            return False
+        if self._lease_gate is None:
+            return True  # historical B.2B synthetic only, never actual authorization
+        self._authority_checking = True
+        try:
+            reason = self._lease_gate._check(self._now)
+        except BaseException:
+            self._terminate("AUTHORITY_CHECK_INTERRUPTED")
+            raise
+        finally:
+            self._authority_checking = False
+        if self._terminal:  # a callback may have attempted reentry
+            return False
+        if reason is not None:
+            self._terminate(reason)
+            return False
+        return True
+
+    def _covers_window(self, receipt_ns):
+        return (self._lease_gate is None
+                or self._lease_gate._covers_window(receipt_ns, FIXTURE_AGE_NS))
 
     def endpoint(self):
         """Owner-only handoff of the existing endpoint and opaque identity."""
@@ -223,11 +265,15 @@ class BoundedDeliveryLab(_LocalOnly):
         if now_ns >= self._deadline:
             self._terminate("FIXTURE_SESSION_EXPIRED")
             return False
+        if not self._check_authority():
+            return False
         self._purge_expired()
         return True
 
     def offer(self, source, receiver):
-        """Owner-only synchronous offer; no acquisition wait, callback or I/O.
+        """Owner-only synchronous fixture offer; no production acquisition path.
+
+        Guarded mode calls the cooperating fixture projection reader.
 
         Count every admitted attempt (even invalid) within the finite budget.
         Count scoped receiver-202 assertions before validation or queue drop.
@@ -239,6 +285,8 @@ class BoundedDeliveryLab(_LocalOnly):
             return "STREAM_LOST"
         if self._counts["attempted"] >= MAX_OFFERS:
             self._terminate("OFFER_BUDGET_EXHAUSTED")
+            return "STREAM_LOST"
+        if not self._check_authority():
             return "STREAM_LOST"
         self._counts["attempted"] += 1
         self._purge_expired()
@@ -264,6 +312,9 @@ class BoundedDeliveryLab(_LocalOnly):
                 or self._now - result.receipt_ns >= FIXTURE_AGE_NS):
             self._counts["age_refused"] += 1
             return "FIXTURE_AGE_REFUSED"
+        if not self._covers_window(result.receipt_ns):
+            self._counts["lease_window_refused"] += 1
+            return "LEASE_WINDOW_REFUSED"
         size = len(source.body) + len(receiver.normalized)
         if len(self._queue) >= MAX_SLOTS or self._bytes + size > MAX_RETAINED_BYTES:
             self._counts["overflow"] += 1
@@ -282,11 +333,22 @@ class BoundedDeliveryLab(_LocalOnly):
         # Deny before reading any stream state; invalid channel has no oracle.
         if not self._owner_thread() or channel is not self._channel:
             return TakeResult("BLOCKED")
-        if self._terminal:
+        if self._authority_checking:
+            self._terminate("AUTHORITY_REENTRY")
+            return TakeResult("STREAM_LOST")
+        if not self._check_authority():
             return TakeResult("STREAM_LOST")
         self._purge_expired()
         if not self._queue:
             return TakeResult("NO_SAMPLE")
+        # No removal, accounting as delivered or disclosure before the second
+        # independent check. A failing check purges the still-owned queue.
+        if self._lease_gate is not None:
+            if not self._covers_window(self._queue[0].original_receipt_ns):
+                self._terminate("LEASE_WINDOW_MISMATCH")
+                return TakeResult("STREAM_LOST")
+            if not self._check_authority():
+                return TakeResult("STREAM_LOST")
         pair = self._pop()
         self._counts["delivered"] += 1
-        return TakeResult("DELIVERED", pair)
+        return TakeResult("DELIVERED", pair, lease_checked_fixture=self._lease_gate is not None)

@@ -1,0 +1,37 @@
+name: RI M2.1B.2C independent fixture lease enforcement
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  lease:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Exact historical scope and C successor
+        run: |
+          for ref in d1295346378d15ea4a2f8bdc71870179bbc227c7 fa5a48b5bad41041ccb110a55b990ea9a46d9650 3430f4c8267fb0879c4f69692479325d869b3741; do
+            git cat-file -e "$ref^{commit}" || git fetch --no-tags origin "$ref"
+          done
+          python scripts/check_live_lease_scope.py
+      - name: New lease tests and frozen pairing and delivery regressions
+        env:
+          PYTHONPATH: src:tests_live_pairing
+        run: |
+          for suite in tests_live_lease tests_live_delivery tests_live_pairing; do
+            python -m unittest discover -s "$suite" -v
+            python -O -m unittest discover -s "$suite" -v
+          done
