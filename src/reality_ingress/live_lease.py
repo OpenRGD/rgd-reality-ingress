@@ -124,6 +124,15 @@ class FixtureLeaseGate:
                 and receipt_ns <= MAX_COUNTER - age_ns
                 and receipt_ns + age_ns <= min(b.expires_ns, b.consent_until_ns))
 
+    def _covers_interval(self, lower_ns, upper_ns, age_ns):
+        """R06 full possible original window, synthetic port domain only."""
+        b = self._expected
+        return (self._attached and _uint(lower_ns, 1) and _uint(upper_ns, 1)
+                and _uint(age_ns, 1) and lower_ns <= upper_ns
+                and lower_ns >= max(self._start, b.not_before_ns, b.consent_from_ns)
+                and upper_ns <= MAX_COUNTER - age_ns
+                and upper_ns + age_ns <= min(b.expires_ns, b.consent_until_ns))
+
     def _check(self, now_ns):
         """Return None only for a valid synthetic projection; otherwise fixed reason."""
         if (not self._attached or current_thread() is not self._thread
