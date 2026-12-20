@@ -158,10 +158,15 @@ class ReceiverOrderTests(unittest.TestCase):
                 owner.advance(105)
                 t1 = reserve(owner, 1).ticket
                 owner.advance(106)
-                t2 = reserve(owner, 2).ticket
+                t2, t3 = reserve(owner, 2).ticket, reserve(owner, 3).ticket
+                owner.advance(200)
                 a1, b1 = halves(1)
                 _, b2 = halves(2)
+                _, b3 = halves(3)
+                # Third marker becomes the highest ordinal; only the second
+                # marker is the tight upper bound for the first reservation.
                 self.assertEqual(owner.submit_receiver(t2, b2, accepted_ns=101), "PENDING")
+                self.assertEqual(owner.submit_receiver(t3, b3, accepted_ns=180), "PENDING")
                 owner.submit_source(t1, a1)
                 now = 101 + DEFAULT_ASSOCIATION_NS + delta
                 self.assertTrue(owner.advance(now))
@@ -170,16 +175,21 @@ class ReceiverOrderTests(unittest.TestCase):
                     self.assertEqual(reply, "STREAM_LOST")
                     s = self.fenced(owner, reader, channel)
                     self.assertEqual(s.association_expired, int(delta >= 0))
-                    self.assertEqual(s.terminal_discarded, 2 - int(delta >= 0))
+                    self.assertEqual(s.terminal_discarded, 3 - int(delta >= 0))
                     self.assertEqual(s.released, 0)
                 else:
-                    self.assertEqual(reply, "ENQUEUED")
-                    r = reader.take(channel)
-                    self.assertEqual(r.status, "DELIVERED")
-                    self.assertEqual(r.transfer.receiver_acceptance_ns, tick)
-                    self.assertEqual(owner.complete_transfer(t1, arrival_ns=now).status,
-                                     "CONSUMED_FIXTURE_ONLY")
+                    # Valid order does not renew an already expired join.
+                    # The earlier/equal marker can itself be too old now.
+                    expired = now >= tick + DEFAULT_ASSOCIATION_NS
+                    self.assertEqual(reply, "ASSOCIATION_EXPIRED" if expired else "ENQUEUED")
+                    if not expired:
+                        r = reader.take(channel)
+                        self.assertEqual(r.status, "DELIVERED")
+                        self.assertEqual(r.transfer.receiver_acceptance_ns, tick)
+                        self.assertEqual(owner.complete_transfer(t1, arrival_ns=now).status,
+                                         "CONSUMED_FIXTURE_ONLY")
                     self.no_bytes(reader.take(channel), "NO_SAMPLE")
+                    self.assertFalse(owner.stats().terminal)
                     self.conservation(owner)
                     owner.close()
                     self.conservation(owner)
@@ -303,22 +313,24 @@ class ReceiverOrderTests(unittest.TestCase):
         base.offer(owner, 1)
         released = reader.take(channel)
         self.assertEqual(released.status, "DELIVERED")
-        t2 = reserve(owner, 2).ticket
+        self.assertEqual(base.offer(owner, 2), "ENQUEUED")
+        t3 = reserve(owner, 3).ticket
         owner.advance(105)
-        t3, t4 = reserve(owner, 3).ticket, reserve(owner, 4).ticket
+        t4, t5 = reserve(owner, 4).ticket, reserve(owner, 5).ticket
         owner.advance(200)
-        _, b2 = halves(2)
-        owner.submit_receiver(t2,b2,accepted_ns=150)
+        _, b3 = halves(3)
+        owner.submit_receiver(t3,b3,accepted_ns=150)
+        a5,b5=halves(5)
+        owner.submit_source(t5,a5)
+        owner.submit_receiver(t5,b5,accepted_ns=180)
         a4,b4=halves(4)
         owner.submit_source(t4,a4)
-        owner.submit_receiver(t4,b4,accepted_ns=180)
-        a3,b3=halves(3)
-        owner.submit_source(t3,a3)
         owner.advance(CUT)
-        self.assertEqual(owner.submit_receiver(t3,b3,accepted_ns=140),"STREAM_LOST")
+        self.assertEqual(owner.stats().queued, 1)
+        self.assertEqual(owner.submit_receiver(t4,b4,accepted_ns=140),"STREAM_LOST")
         s = self.fenced(owner,reader,channel)
-        self.assertEqual((s.association_expired,s.terminal_discarded,s.delivery_uncertain),(1,2,1))
-        self.assertEqual(s.notice.discarded_offers,4)
+        self.assertEqual((s.association_expired,s.terminal_discarded,s.delivery_uncertain),(1,3,1))
+        self.assertEqual(s.notice.discarded_offers,5)
         self.assertEqual(s.released,1)
         self.assertIsNotNone(released.pair)  # cannot recall already returned copy
         self.assertEqual(owner.complete_transfer(released.transfer.ticket,arrival_ns=START).status,
@@ -336,9 +348,6 @@ class ReceiverOrderTests(unittest.TestCase):
         self.assertEqual(owner.stats().retained_bytes,32768)
         self.assertEqual(reserve(owner,9).status,"OVERFLOW_DROPPED")
         for n in range(1,9):
-            a,_=halves(n,wide=True)
-            # Generate both halves once per record below instead of comparing
-            # fresh upload timestamps: the fixture already retained the view.
             self.assertEqual(owner.stats().pending_slots,8)
             # White-box size inspection is limited to this trusted owner lab.
             slot = owner._continuity.slots[tickets[n-1]]
