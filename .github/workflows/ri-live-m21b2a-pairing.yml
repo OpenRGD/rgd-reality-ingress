@@ -79,3 +79,9 @@ jobs:
         run: |
           python -m unittest discover -s tests_live_lease_external -v
           python -O -m unittest discover -s tests_live_lease_external -v
+      - name: B.2D split continuity over actual sequential owner pair
+        env:
+          PYTHONPATH: ${{ github.workspace }}/src:${{ github.workspace }}/tests_live_pairing:${{ github.workspace }}/tests_live_pairing_external:${{ github.workspace }}/tests_live_lease:${{ github.workspace }}/tests_live_continuity
+        run: |
+          python -m unittest discover -s tests_live_continuity_external -v
+          python -O -m unittest discover -s tests_live_continuity_external -v
