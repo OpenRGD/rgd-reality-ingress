@@ -344,7 +344,12 @@ class BoundedDeliveryLab(_LocalOnly):
         if self._continuity is not None:
             # Complete-pair shorthand uses the same slot and explicit R06 input.
             # Missing inputs never fall back to B.2C's same-tick semantics.
-            ordinal = receiver.ordinal if type(receiver) is ReceiverAcceptance else None
+            valid_receiver = (type(receiver) is ReceiverAcceptance
+                              and _same_scope(receiver.scope,self._scope)
+                              and type(receiver.status) is int and receiver.status==202)
+            ordinal = receiver.ordinal if valid_receiver else None
+            if type(source) is SourceOffer and not _same_scope(source.scope,self._scope):
+                ordinal = None
             result = self.reserve(ordinal,sequence,interval)
             if result.status!="RESERVED":
                 return result.status
