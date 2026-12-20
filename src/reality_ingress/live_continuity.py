@@ -146,6 +146,10 @@ class _Slot:
     lower: int
     upper: int
     join_until: int
+    # Inclusive constraints from already observed receiver markers, independent
+    # of whether those neighbors ever complete or remain in the table.
+    acceptance_lower_ns: int = 0
+    acceptance_upper_ns: int = MAX_COUNTER
     phase: str = "PENDING"
     source: SourceOffer | None = field(default=None, repr=False)
     receiver: ReceiverAcceptance | None = field(default=None, repr=False)
@@ -341,7 +345,10 @@ class _Continuity:
         join_until = min(self.owner._now+self.timeout_ns, lower+FIXTURE_AGE_NS,
                          self.owner._deadline)
         ticket = _Ticket()
-        self.slots[ticket] = _Slot(ordinal,sequence,interval,lower,upper,join_until)
+        # Every new ordinal is above all previously reserved/observed ones.
+        # The highest observed marker therefore supplies its lower bound.
+        self.slots[ticket] = _Slot(ordinal,sequence,interval,lower,upper,join_until,
+                                   acceptance_lower_ns=self.acceptance_frontier[1])
         self._inc("reserved")
         self._water()
         return ReservationResult("RESERVED",ticket)
@@ -406,6 +413,29 @@ class _Continuity:
             return "ENQUEUED"
         return self._duplicate() if duplicate else "PENDING"
 
+    def _record_acceptance(self, s, accepted_ns):
+        """Retain the monotone constraints of an admitted receiver marker.
+
+        A receiver claim that passed the existing scope/shape/tick checks is
+        an observed fixture marker, even if its independent ACK never arrives
+        or the pair is refused later. For each outstanding ordinal retain the
+        maximum observed predecessor tick and minimum observed successor tick.
+        New reservations are strictly above the observed frontier. Removing a
+        slot must never erase the constraints already propagated to its peers.
+        At most two u64 scalars per existing slot; no retired-ticket history.
+        """
+        if not s.acceptance_lower_ns <= accepted_ns <= s.acceptance_upper_ns:
+            self.owner._terminate("RECEIVER_ORDER_REGRESSION")
+            return False
+        for other in self.slots.values():
+            if other.ordinal < s.ordinal:
+                other.acceptance_upper_ns = min(other.acceptance_upper_ns, accepted_ns)
+            elif other.ordinal > s.ordinal:
+                other.acceptance_lower_ns = max(other.acceptance_lower_ns, accepted_ns)
+        if s.ordinal > self.acceptance_frontier[0]:
+            self.acceptance_frontier = (s.ordinal, accepted_ns)
+        return True
+
     def receiver(self,ticket,receiver,accepted_ns):
         s,error=self._event(ticket)
         if error:
@@ -436,17 +466,10 @@ class _Continuity:
             if s.receiver!=receiver or s.accepted_ns!=accepted_ns:
                 return self._reject_pair(ticket)
             return self._duplicate()
-        frontier_ordinal,frontier_tick=self.acceptance_frontier
-        if ((s.ordinal>frontier_ordinal and accepted_ns<frontier_tick)
-                or (s.ordinal<frontier_ordinal and accepted_ns>frontier_tick)
-                or any(other.accepted_ns is not None and
-                       ((other.ordinal<s.ordinal and other.accepted_ns>accepted_ns)
-                        or (other.ordinal>s.ordinal and other.accepted_ns<accepted_ns))
-                       for other in self.slots.values())):
-            self.owner._terminate("RECEIVER_ORDER_REGRESSION")
+        # Propagate before any join deadline, ACK mismatch or pair review
+        # can discard this slot. Expiry affects eligibility, not known order.
+        if not self._record_acceptance(s, accepted_ns):
             return "STREAM_LOST"
-        if s.ordinal>frontier_ordinal:
-            self.acceptance_frontier=(s.ordinal,accepted_ns)
         s.receiver,s.accepted_ns=receiver,accepted_ns
         self._inc("accepted_halves")
         # A delayed receiver half may tighten, never renew, the first observed
