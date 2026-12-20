@@ -207,6 +207,19 @@ class ContinuityTests(unittest.TestCase):
         self.assertEqual(r.continuity.acquisition_coverage,"UNKNOWN")
         self.conservation(owner)
 
+    def test_delayed_receiver_acceptance_tightens_join_deadline(self):
+        owner,reader,channel,_=lab(timeout=10)
+        owner.advance(START+10)
+        a,b=halves()
+        t=reserve(owner).ticket
+        owner.submit_source(t,a)
+        self.assertEqual(owner.submit_receiver(t,b,accepted_ns=START),"ASSOCIATION_EXPIRED")
+        self.assertEqual(owner.stats().association_expired,1)
+        self.assertEqual(owner.stats().accepted_halves,1)
+        self.assertEqual(owner.acknowledge(t,b.body_sha256),"STALE_TICKET")
+        self.no_bytes(reader.take(channel),"NO_SAMPLE")
+        self.conservation(owner)
+
     def test_ordered_promotion_after_earlier_missing_half(self):
         owner,reader,channel,_=lab(timeout=10)
         t1=reserve(owner).ticket
