@@ -187,7 +187,8 @@ class _Continuity:
         self.slots = {}
         self.last_ordinal = self.last_sequence = self.last_native = 0
         self.last_interval = None
-        self.last_acceptance = 0
+        self.last_acceptance = self.last_arrival = 0
+        self.acceptance_frontier = (0,0)
         self.c = dict.fromkeys((
             "attempted", "reserved", "reservation_refused", "overflow",
             "accepted_halves", "paired", "enqueued", "released", "completed",
@@ -350,6 +351,10 @@ class _Continuity:
         self._drain()
         return "PAIR_REFUSED"
 
+    def _conflict(self):
+        self.owner._terminate("ACTIVE_PAIR_CONFLICT")
+        return "STREAM_LOST"
+
     def _duplicate(self):
         self._inc("duplicates")
         return "DUPLICATE"
@@ -363,10 +368,16 @@ class _Continuity:
         s,error=self._event(ticket)
         if error:
             return error
-        if s.phase!="PENDING":
-            return self._duplicate()
         if type(source) is SourceOffer and not _same_scope(source.scope,self.owner._scope):
             return "FOREIGN_SCOPE"
+        if s.phase!="PENDING":
+            if (type(source) is SourceOffer and _record(source.body)
+                    and type(source.original_receipt_ns) is int
+                    and source.original_receipt_ns==s.interval.native_receipt_ns
+                    and type(source.ack_status) is int and source.ack_status in (0,202)
+                    and source.body==s.pair.original):
+                return self._duplicate()
+            return self._conflict()
         if (type(source) is not SourceOffer or not _record(source.body)
                 or not _uint(source.original_receipt_ns,1)
                 or source.original_receipt_ns!=s.interval.native_receipt_ns
@@ -389,18 +400,30 @@ class _Continuity:
         self._drain()
         if ticket not in self.slots:
             return "PAIR_REFUSED"
-        if duplicate:
-            return self._duplicate()
-        return "ENQUEUED" if s.phase=="QUEUED" else "PENDING"
+        if s.phase=="QUEUED":
+            if duplicate:
+                self._inc("duplicates")
+            return "ENQUEUED"
+        return self._duplicate() if duplicate else "PENDING"
 
     def receiver(self,ticket,receiver,accepted_ns):
         s,error=self._event(ticket)
         if error:
             return error
-        if s.phase!="PENDING":
-            return self._duplicate()
         if type(receiver) is ReceiverAcceptance and not _same_scope(receiver.scope,self.owner._scope):
             return "FOREIGN_SCOPE"
+        if s.phase!="PENDING":
+            if (type(receiver) is ReceiverAcceptance and type(receiver.ordinal) is int
+                    and receiver.ordinal==s.ordinal and type(receiver.status) is int
+                    and receiver.status==202 and type(receiver.body_size) is int
+                    and receiver.body_size==len(s.pair.original)
+                    and _digest(receiver.body_sha256) and receiver.body_sha256==s.pair.body_sha256
+                    and _digest(receiver.normalized_sha256)
+                    and receiver.normalized_sha256==s.pair.normalized_sha256
+                    and _record(receiver.normalized) and receiver.normalized==s.pair.normalized
+                    and type(accepted_ns) is int and accepted_ns==s.accepted_ns):
+                return self._duplicate()
+            return self._conflict()
         if (type(receiver) is not ReceiverAcceptance or not _record(receiver.normalized)
                 or type(receiver.status) is not int or receiver.status!=202
                 or not _uint(receiver.ordinal,1) or receiver.ordinal!=s.ordinal
@@ -413,6 +436,17 @@ class _Continuity:
             if s.receiver!=receiver or s.accepted_ns!=accepted_ns:
                 return self._reject_pair(ticket)
             return self._duplicate()
+        frontier_ordinal,frontier_tick=self.acceptance_frontier
+        if ((s.ordinal>frontier_ordinal and accepted_ns<frontier_tick)
+                or (s.ordinal<frontier_ordinal and accepted_ns>frontier_tick)
+                or any(other.accepted_ns is not None and
+                       ((other.ordinal<s.ordinal and other.accepted_ns>accepted_ns)
+                        or (other.ordinal>s.ordinal and other.accepted_ns<accepted_ns))
+                       for other in self.slots.values())):
+            self.owner._terminate("RECEIVER_ORDER_REGRESSION")
+            return "STREAM_LOST"
+        if s.ordinal>frontier_ordinal:
+            self.acceptance_frontier=(s.ordinal,accepted_ns)
         s.receiver,s.accepted_ns=receiver,accepted_ns
         self._inc("accepted_halves")
         if not self._check_ack(s):
@@ -428,7 +462,7 @@ class _Continuity:
         if error:
             return error
         if s.phase!="PENDING":
-            return self._duplicate()
+            return self._duplicate() if _digest(digest) and digest==s.pair.body_sha256 else self._conflict()
         if not _digest(digest) or (s.ack is not None and s.ack!=digest):
             return self._reject_pair(ticket)
         if s.ack is not None:
@@ -517,13 +551,14 @@ class _Continuity:
             return CompletionResult("NOT_RELEASED")
         first=next((k for k,v in self.slots.items() if v.phase=="RELEASED"),None)
         if (first is not ticket or not _uint(arrival_ns,1)
-                or not s.release_ns<=arrival_ns<=self.owner._now
+                or not max(s.release_ns,self.last_arrival)<=arrival_ns<=self.owner._now
                 or arrival_ns>=s.use_until):
             self.owner._terminate("INVALID_CONSUMPTION_ORDER_OR_TIME")
             return CompletionResult("STREAM_LOST")
         if not self.owner._check_authority():
             return CompletionResult("STREAM_LOST")
         self.slots.pop(ticket)
+        self.last_arrival=arrival_ns
         self._inc("completed")
         return CompletionResult("CONSUMED_FIXTURE_ONLY",arrival_ns)
 
