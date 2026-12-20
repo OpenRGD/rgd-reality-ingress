@@ -1,4 +1,4 @@
-"""M2.1B.2B/C — caller-pumped, synthetic-only bounded logical delivery.
+"""M2.1B.2B/C/D — caller-pumped, synthetic-only bounded logical delivery.
 
 The trusted fixture owner supplies complete pairs, an explicit fixture recipient
 and monotonic test ticks. This is not a wire ABI, real clock qualification,
@@ -97,6 +97,8 @@ class TakeResult:
     grants_authority: bool = False
     actuation_enabled: bool = False
     lease_checked_fixture: bool = False
+    continuity: object | None = None  # authorized B.2D fixture notice only
+    transfer: object | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -144,11 +146,12 @@ class BoundedDeliveryLab(_LocalOnly):
     At most eight complete pairs are retained; incomplete pairs are refused,
     not staged. A synchronous take relinquishes ownership of the returned copy.
     No queued pending halves, in-flight reservations or automatic clock polling.
-    B.2C adds an opt-in independent fixture lease gate; B.2D and actual authority
-    and lifecycle semantics remain separate. B.2B is historical synthetic only.
+    B.2C adds an opt-in independent fixture lease gate. B.2D uses one internal
+    slot table for pending, queued and in-flight. B.2B/C remain historical
+    synthetic profiles. No actual authority or automatic clock polling.
     """
     def __init__(self, scope, recipient, *, start_ns, fixture_only,
-                 authority_mode="B2B_FIXTURE", lease_gate=None):
+                 authority_mode="B2B_FIXTURE", lease_gate=None, association_timeout_ns=None):
         if fixture_only is not True:
             raise ValueError("explicit synthetic fixture mode required")
         if (type(recipient) is not FixtureRecipient
@@ -159,8 +162,17 @@ class BoundedDeliveryLab(_LocalOnly):
             raise ValueError("invalid fixture start")
         if type(authority_mode) is not str or not (
                 (authority_mode == "B2B_FIXTURE" and lease_gate is None)
-                or (authority_mode == "B2C_FIXTURE" and type(lease_gate) is FixtureLeaseGate)):
+                or (authority_mode in ("B2C_FIXTURE", "B2D_FIXTURE")
+                    and type(lease_gate) is FixtureLeaseGate)):
             raise ValueError("explicit matching fixture authority mode required")
+        if authority_mode == "B2D_FIXTURE":
+            from .live_continuity import DEFAULT_ASSOCIATION_NS, _Continuity
+            if association_timeout_ns is None:
+                association_timeout_ns = DEFAULT_ASSOCIATION_NS
+            if not _uint(association_timeout_ns,1) or association_timeout_ns > FIXTURE_AGE_NS:
+                raise ValueError("invalid association timeout")
+        elif association_timeout_ns is not None:
+            raise ValueError("association timeout requires B2D fixture")
         self._review = OrderedPairReview(scope)  # actual B.2A scope + order gate
         if lease_gate is not None:
             lease_gate._attach(scope, recipient.runtime_id, recipient.session_id,
@@ -183,6 +195,8 @@ class BoundedDeliveryLab(_LocalOnly):
                             refused=0, overflow=0, age_refused=0, delivered=0,
                             expired=0, terminal_discarded=0, high_water_slots=0,
                             high_water_bytes=0, lease_window_refused=0)
+        self._continuity = (_Continuity(self, association_timeout_ns)
+                            if authority_mode == "B2D_FIXTURE" else None)
 
     def _owner_thread(self):
         return current_thread() is self._thread
@@ -225,6 +239,8 @@ class BoundedDeliveryLab(_LocalOnly):
 
     def stats(self):
         self._require_owner()
+        if self._continuity is not None:
+            return self._continuity.stats()
         return PortStats(**self._counts, queued=len(self._queue),
                          retained_bytes=self._bytes, terminal=self._terminal,
                          terminal_reason=self._terminal_reason)
@@ -238,6 +254,8 @@ class BoundedDeliveryLab(_LocalOnly):
         if not self._terminal:
             self._terminal = True
             self._terminal_reason = reason
+            if self._continuity is not None:
+                self._continuity.terminate()
             self._counts["terminal_discarded"] += len(self._queue)
             self._queue.clear()
             self._bytes = 0
@@ -248,6 +266,9 @@ class BoundedDeliveryLab(_LocalOnly):
         self._terminate("OWNER_CLOSED")
 
     def _purge_expired(self):
+        if self._continuity is not None:
+            self._continuity.purge()
+            return
         # B.2A enforces nondecreasing original receipt on accepted matches.
         while self._queue and self._now - self._queue[0].original_receipt_ns >= FIXTURE_AGE_NS:
             self._pop()
@@ -268,9 +289,48 @@ class BoundedDeliveryLab(_LocalOnly):
         if not self._check_authority():
             return False
         self._purge_expired()
-        return True
+        return not self._terminal
 
-    def offer(self, source, receiver):
+    def _split(self):
+        self._require_owner()
+        if self._continuity is None:
+            raise RuntimeError("explicit B2D fixture mode required")
+        return self._continuity
+
+    def reserve(self, ordinal, sequence, interval):
+        """Owner supplies the independent synthetic association before halves."""
+        return self._split().reserve(ordinal, sequence, interval)
+
+    def submit_source(self, ticket, source):
+        return self._split().source(ticket, source)
+
+    def submit_receiver(self, ticket, receiver, *, accepted_ns):
+        return self._split().receiver(ticket, receiver, accepted_ns)
+
+    def acknowledge(self, ticket, body_sha256):
+        """Independent source-side success ACK, not receiver acceptance."""
+        return self._split().acknowledge(ticket, body_sha256)
+
+    def prepare_transfer(self):
+        """Move one queued reservation to in-flight without disclosure."""
+        return self._split().stage()
+
+    def complete_transfer(self, ticket, *, arrival_ns):
+        """Owner-observed synthetic consumption; no payload or Work authority."""
+        return self._split().complete(ticket, arrival_ns)
+
+    def report_source_loss(self, count):
+        return self._split().reported_loss(count)
+
+    def disconnect(self):
+        self._split()
+        self._terminate("TRANSPORT_DISCONNECTED_FIXTURE")
+
+    def report_stream_loss(self):
+        self._split()
+        self._terminate("CONTINUITY_LOST_FIXTURE")
+
+    def offer(self, source, receiver, *, interval=None, accepted_ns=None, sequence=None):
         """Owner-only synchronous fixture offer; no production acquisition path.
 
         Guarded mode calls the cooperating fixture projection reader.
@@ -281,6 +341,21 @@ class BoundedDeliveryLab(_LocalOnly):
         The ordinal is trusted fixture input, not a production ordering proof.
         """
         self._require_owner()
+        if self._continuity is not None:
+            # Complete-pair shorthand uses the same slot and explicit R06 input.
+            # Missing inputs never fall back to B.2C's same-tick semantics.
+            ordinal = receiver.ordinal if type(receiver) is ReceiverAcceptance else None
+            result = self.reserve(ordinal,sequence,interval)
+            if result.status!="RESERVED":
+                return result.status
+            ticket=result.ticket
+            status=self.submit_source(ticket,source)
+            if status not in ("PENDING","ENQUEUED","DUPLICATE"):
+                return status
+            status=self.submit_receiver(ticket,receiver,accepted_ns=accepted_ns)
+            return status
+        if interval is not None or accepted_ns is not None or sequence is not None:
+            raise ValueError("split association requires B2D fixture")
         if self._terminal:
             return "STREAM_LOST"
         if self._counts["attempted"] >= MAX_OFFERS:
@@ -336,6 +411,8 @@ class BoundedDeliveryLab(_LocalOnly):
         if self._authority_checking:
             self._terminate("AUTHORITY_REENTRY")
             return TakeResult("STREAM_LOST")
+        if self._continuity is not None:
+            return self._continuity.take()
         if not self._check_authority():
             return TakeResult("STREAM_LOST")
         self._purge_expired()
