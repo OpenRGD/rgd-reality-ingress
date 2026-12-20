@@ -493,7 +493,9 @@ class _Continuity:
             if self.owner._now>=s.use_until:
                 self._discard(ticket,"sample_expired")
                 continue
-            # Actual B.2A exact verifier; B.2D already owns the reservation\n            # order frontier, including refused/lost ordinals.\n            result=review_pair(self.owner._scope,replace(s.source,ack_status=202),s.receiver)
+            # Actual B.2A exact verifier; B.2D already owns the reservation
+            # order frontier, including refused/lost ordinals.
+            result=review_pair(self.owner._scope,replace(s.source,ack_status=202),s.receiver)
             if (result.status!="PAIR_MATCH_ONLY" or result.sequence!=s.sequence
                     or s.accepted_ns<self.last_acceptance):
                 self._discard(ticket,"pair_refused")
