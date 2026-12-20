@@ -449,6 +449,13 @@ class _Continuity:
             self.acceptance_frontier=(s.ordinal,accepted_ns)
         s.receiver,s.accepted_ns=receiver,accepted_ns
         self._inc("accepted_halves")
+        # A delayed receiver half may tighten, never renew, the first observed
+        # association deadline. No usable lifetime from a late acceptance.
+        s.join_until=min(s.join_until,accepted_ns+self.timeout_ns)
+        if self.owner._now>=s.join_until:
+            self._discard(ticket,"association_expired")
+            self._drain()
+            return "ASSOCIATION_EXPIRED"
         if not self._check_ack(s):
             return self._reject_pair(ticket)
         self._water()
