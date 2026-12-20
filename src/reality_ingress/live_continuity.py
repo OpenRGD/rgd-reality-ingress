@@ -11,9 +11,9 @@ import re
 
 from .live_delivery import (
     _LocalOnly, _uint, _same_scope, DeliveredPair, TakeResult,
-    MAX_SLOTS, MAX_RETAINED_BYTES, MAX_OFFERS, FIXTURE_AGE_NS,
+    MAX_SLOTS, MAX_OFFERS, FIXTURE_AGE_NS,
 )
-from .live_pairing import MAX_COUNTER, MAX_RECORD_BYTES, PairScope, SourceOffer, ReceiverAcceptance
+from .live_pairing import MAX_COUNTER, MAX_RECORD_BYTES, PairScope, SourceOffer, ReceiverAcceptance, review_pair
 
 DEFAULT_ASSOCIATION_NS = 100_000_000
 MAX_DENOMINATOR = 1_000_000_000
@@ -486,7 +486,7 @@ class _Continuity:
             if self.owner._now>=s.use_until:
                 self._discard(ticket,"sample_expired")
                 continue
-            result=self.owner._review.review(replace(s.source,ack_status=202),s.receiver)
+            # Actual B.2A exact verifier; B.2D already owns the reservation\n            # order frontier, including refused/lost ordinals.\n            result=review_pair(self.owner._scope,replace(s.source,ack_status=202),s.receiver)
             if (result.status!="PAIR_MATCH_ONLY" or result.sequence!=s.sequence
                     or s.accepted_ns<self.last_acceptance):
                 self._discard(ticket,"pair_refused")
