@@ -1,0 +1,94 @@
+name: RI-CONS-01C integrated Stored and Live acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "docs/RI-CONS-01C-LIVE-DELIVERY.md"
+      - "scripts/check_live_consolidation.py"
+      - "scripts/check_stored_consolidation.py"
+      - "scripts/check_live_lease_scope.py"
+      - "tests_live_consolidation/**"
+      - ".github/workflows/ri-cons-01c-live-delivery.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/RI-CONS-01C-LIVE-DELIVERY.md"
+      - "scripts/check_live_consolidation.py"
+      - "scripts/check_stored_consolidation.py"
+      - "scripts/check_live_lease_scope.py"
+      - "tests_live_consolidation/**"
+      - ".github/workflows/ri-cons-01c-live-delivery.yml"
+permissions:
+  contents: read
+jobs:
+  integrated-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Original Stored and Live guards on frozen exact heads
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pair in 3f86d0e68f32e9f3f9455a5e6715e7bce9da200c:check_stored_consolidation.py b99f6712e04ae43f2fd0d5d02e75c52353a7bc04:check_live_lease_scope.py; do
+            ref="${pair%:*}"
+            checker="${pair#*:}"
+            old="$(mktemp -d)"
+            trap 'git worktree remove --force "$old"' EXIT
+            git worktree add --detach "$old" "$ref"
+            (cd "$old" && python -B "scripts/$checker" && python -B -O "scripts/$checker")
+            git worktree remove "$old"
+            trap - EXIT
+          done
+      - name: Exact integrated ancestry and source scope
+        run: |
+          python scripts/check_live_consolidation.py
+          python -O scripts/check_live_consolidation.py
+          python scripts/check_stored_consolidation.py
+          python scripts/check_live_lease_scope.py
+      - name: Existing reviewed test dependencies
+        run: python -m pip install -e ".[fiducials]" "jsonschema==4.23.0"
+      - name: Historical integration and registry guards
+        run: |
+          python scripts/check_integration_stack.py
+          python scripts/check_compat_registry.py --git-baseline
+      - name: Complete existing Stored local suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in tests tests_registry tests_session tests_cal_compat tests_intake tests_access tests_integrity tests_temporal tests_integration tests_imu_compat; do
+            echo "RI-CONS-01C normal Stored: $suite"
+            python -m unittest discover -s "$suite" -v
+            echo "RI-CONS-01C optimized Stored: $suite"
+            python -O -m unittest discover -s "$suite" -v
+          done
+      - name: Complete existing Live local suite
+        env:
+          PYTHONPATH: src:tests_live_pairing:tests_live_lease:tests_live_continuity
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in tests_live_order tests_live_continuity tests_live_lease tests_live_delivery tests_live_pairing; do
+            echo "RI-CONS-01C normal Live: $suite"
+            python -m unittest discover -s "$suite" -v
+            echo "RI-CONS-01C optimized Live: $suite"
+            python -O -m unittest discover -s "$suite" -v
+          done
+      - name: Same-process lane boundaries and negative integrated scope checks
+        env:
+          PYTHONPATH: src:tests_intake:tests_live_pairing:tests_live_lease:tests_live_continuity
+        run: |
+          python -m unittest discover -s tests_live_consolidation -v
+          python -O -m unittest discover -s tests_live_consolidation -v
+      - name: Final exact integrated scope
+        run: python scripts/check_live_consolidation.py
