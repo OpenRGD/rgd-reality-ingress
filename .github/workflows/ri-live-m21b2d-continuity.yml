@@ -1,0 +1,47 @@
+name: RI M2.1B.2D temporal continuity and terminal fencing
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  continuity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Exact historical A/B/C/D and reviewed D.1R scope
+        run: |
+          for ref in d1295346378d15ea4a2f8bdc71870179bbc227c7 fa5a48b5bad41041ccb110a55b990ea9a46d9650 3430f4c8267fb0879c4f69692479325d869b3741 55fb244afa419436321582b0da5d56b3c5400e2c 0ac1502e805dbb060b5eab6bdda09e48a7d83161; do
+            git cat-file -e "$ref^{commit}" || git fetch --no-tags origin "$ref"
+          done
+          python scripts/check_live_lease_scope.py
+      - name: Reproduce independent three-cut finding on frozen D head
+        run: |
+          old="$(mktemp -d)"
+          trap 'git worktree remove --force "$old"' EXIT
+          git worktree add --detach "$old" 0ac1502e805dbb060b5eab6bdda09e48a7d83161
+          export PYTHONPATH="$old/src:$old/tests_live_pairing:$old/tests_live_lease:$old/tests_live_continuity"
+          python -B tests_live_order/test_receiver_order.py --historical-probe
+          python -B -O tests_live_order/test_receiver_order.py --historical-probe
+          git worktree remove "$old"
+          trap - EXIT
+      - name: D.1R order tests and frozen A/B/C/D regressions
+        env:
+          PYTHONPATH: src:tests_live_pairing:tests_live_lease:tests_live_continuity
+        run: |
+          for suite in tests_live_order tests_live_continuity tests_live_lease tests_live_delivery tests_live_pairing; do
+            python -m unittest discover -s "$suite" -v
+            python -O -m unittest discover -s "$suite" -v
+          done
