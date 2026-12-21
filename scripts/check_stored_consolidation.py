@@ -6,6 +6,7 @@ No network, source acquisition, device access or private owner checkout.
 """
 from pathlib import Path
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = "c5b65948414bdd650d4e5ac36b3a59106664a00e"
@@ -21,6 +22,7 @@ STACK = (
     (14, "30a10bd123e4b8d88a5faae26a5254b4d16cdf4e"),
     (16, "bb8a48037bd309d739b66ca36132bb2e6b288b38"),
 )
+STORED_CANDIDATE = "3f86d0e68f32e9f3f9455a5e6715e7bce9da200c"
 TIP = STACK[-1][1]
 TIP_TREE = "fbf8cc864e62b8540df7d60eee53b3aaa4cb19c8"
 ADDITIONS = {
@@ -66,7 +68,10 @@ def main():
             "frozen #16 Git tree mismatch")
     require(git("rev-list", "--count", MAIN + ".." + TIP).strip() == b"46",
             "historical stack commit count mismatch")
-    baseline, current = tree(TIP), tree("HEAD")
+    # Preserve the exact historical CONS-01A scope, then verify the explicit
+    # integrated successor separately rather than weakening the old inventory.
+    git("merge-base", "--is-ancestor", STORED_CANDIDATE, "HEAD")
+    baseline, current = tree(TIP), tree(STORED_CANDIDATE)
     require(len(baseline) == 98, "unexpected #16 inventory")
     require(baseline.get(REF) == REF_ENTRY, "historical reference schema drift")
     require(set(current) - set(baseline) == ADDITIONS,
@@ -77,8 +82,9 @@ def main():
             "consolidation file mode mismatch")
     require(len(current) == 101, "unexpected consolidated inventory")
     git("diff", "--exit-code", "HEAD", "--")
-    print("PASS 98 historical blobs unchanged; exactly 3 additive review paths")
-    print("PASS 46 historical commits retained; no live-lane or #21 delta")
+    print("PASS historical CONS-01A: 98 blobs unchanged; exactly 3 additive review paths")
+    print("PASS 46 historical Stored commits retained")
+    subprocess.run([sys.executable, str(ROOT / "scripts/check_live_consolidation.py")], check=True)
     print("Scope: source candidate only. No operational authority or physical gate.")
 
 
