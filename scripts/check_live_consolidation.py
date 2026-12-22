@@ -9,6 +9,16 @@ STORED = "8f1929b9cf6663caae9b6e1abfed411ed46be58d"
 LIVE = "b99f6712e04ae43f2fd0d5d02e75c52353a7bc04"
 UNION = "e2cfc1c8e74f027b331139969b9709f0d3979fb6"
 UNION_TREE = "7dca9042c79955304221e6659fb9e60da0aa4d59"
+DOC_MAIN = "250f8bf4bf5a33ef30b636e5bcdb9a104c1028f1"
+DOC_HISTORICAL = "a4f2a5a83af6d9a63731b0de3db34ef80f93ac2e"
+DOC_UNION = "f3033531282d69f7c64548218e414d2946b4dc3e"
+DOC_UNION_TREE = "89b8b9f697d53ddef75d577c9c1838fd891bbd3b"
+DOC_ORIGINAL = b"docs/RI-PROP-CAL-01-NATIVE-EVIDENCE-BOUNDARY.md"
+DOC_ORIGINAL_ENTRY = b"100644 blob 6b15582492a180e76bc45a9de5a87625cce00f57"
+DOC_MODIFIED = {b"scripts/check_live_consolidation.py",
+                b"tests_live_consolidation/test_stored_live_integration.py"}
+DOC_ADDITIONS = {b"docs/RI-CONS-01B-CROSS-OWNER-DOCUMENTATION.md",
+                 b".github/workflows/ri-cons-01b-documentation.yml"}
 LIVE_STACK = (
     (15, "c11d1dde299bc27e3d5f05c8c9bef9a4451dd41c"),
     (17, "d1295346378d15ea4a2f8bdc71870179bbc227c7"),
@@ -99,8 +109,42 @@ def frozen_union():
     return expected
 
 
+def frozen_document_union():
+    """Retain the exact integrated main and original #21 document."""
+    prior = tree(DOC_MAIN)
+    verify_scope(frozen_union(), prior)
+    original = tree(DOC_HISTORICAL)
+    require(original.get(DOC_ORIGINAL) == DOC_ORIGINAL_ENTRY,
+            "historical #21 document blob mismatch")
+    require(DOC_ORIGINAL not in prior, "unexpected prior document path")
+    parents = git("rev-list", "--parents", "-n", "1", DOC_UNION).decode().split()
+    require(parents == [DOC_UNION, DOC_MAIN, DOC_HISTORICAL],
+            "document union parents mismatch")
+    require(git("rev-parse", DOC_UNION + "^{tree}").decode().strip() == DOC_UNION_TREE,
+            "document union tree mismatch")
+    expected = dict(prior)
+    expected[DOC_ORIGINAL] = DOC_ORIGINAL_ENTRY
+    require(len(expected) == 132 and tree(DOC_UNION) == expected,
+            "document union must preserve all integrated source and original #21")
+    return expected
+
+
+def verify_documentation_scope(expected, current):
+    """Only explicit CONS-01B review additions and guard/test changes."""
+    require(len(expected) == 132 and expected.get(DOC_ORIGINAL) == DOC_ORIGINAL_ENTRY,
+            "unexpected document union baseline")
+    require(set(expected) <= set(current), "unexpected documentation-stage deletion")
+    require(set(current) - set(expected) == DOC_ADDITIONS,
+            "unexpected documentation-stage additions")
+    changed = {p for p in expected if current[p] != expected[p]}
+    require(changed == DOC_MODIFIED, "unexpected documentation-stage modifications")
+    require(all(current[p].startswith(b"100644 blob ")
+                for p in DOC_MODIFIED | DOC_ADDITIONS), "documentation-stage mode mismatch")
+    require(len(current) == 134, "unexpected documentation-stage inventory")
+
+
 def check():
-    for ref in (STORED, LIVE, UNION):
+    for ref in (STORED, LIVE, UNION, DOC_MAIN, DOC_HISTORICAL, DOC_UNION):
         git("merge-base", "--is-ancestor", ref, "HEAD")
     previous = COMMON
     for number, ref in LIVE_STACK:
@@ -110,10 +154,14 @@ def check():
         previous = ref
     require(git("rev-list", "--count", COMMON + ".." + LIVE).strip() == b"46",
             "live historical commit count mismatch")
-    verify_scope(frozen_union(), tree("HEAD"))
+    # Historical CONS-01C is still checked on its exact merged tree. The
+    # documentary successor has a separate, strictly bounded scope.
+    verify_documentation_scope(frozen_document_union(), tree("HEAD"))
     # Track content and mode drift in the checkout, not untracked local data.
     git("diff", "--exit-code", "HEAD", "--")
-    print("PASS exact Stored + Live union: 127 blobs, 125 unchanged, two review modifications, four additions")
+    print("PASS historical CONS-01C scope: 127-blob union and 131-blob main")
+    print("PASS CONS-01B: 132-blob documentary union, 130 unchanged, two review modifications, two additions")
+    print("PASS original #21 document and all runtime/schema bytes preserved")
     print("PASS accepted #24 source/tests and all stored implementations preserved")
     print("Scope: source candidate only. No operational or physical acceptance.")
 
@@ -122,4 +170,4 @@ if __name__ == "__main__":
     try:
         check()
     except ScopeError as error:
-        raise SystemExit("RI-CONS-01C HOLD: " + str(error))
+        raise SystemExit("RI-CONS-01B HOLD: " + str(error))
