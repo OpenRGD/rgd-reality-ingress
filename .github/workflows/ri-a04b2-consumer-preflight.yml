@@ -1,0 +1,178 @@
+name: RI A04B.2 actual consumer preflight
+on:
+  pull_request:
+    paths:
+      - "tests_a04b2/**"
+      - "docs/RI-A04B2-CONSUMER-PREFLIGHT.md"
+      - ".github/workflows/ri-a04b2-consumer-preflight.yml"
+permissions:
+  contents: read
+jobs:
+  owner-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    env:
+      RI_A04B2_SOURCE: ${{ github.workspace }}/_a04b2/ri
+      RI_A04B2_OWNERS: ${{ github.workspace }}/_a04b2
+      EVOL_CORE_CHECKOUT: ${{ github.workspace }}/_a04b2/core
+      CAL_01E1_EVOL: ${{ github.workspace }}/_a04b2/cal-evol
+      CAL_01E1_STANDARD: ${{ github.workspace }}/_a04b2/standard
+      CAL_01D2_HISTORY: ${{ github.workspace }}/_a04b2/history
+      CAL_01E3B_POSITION: ${{ github.workspace }}/_a04b2/cal-position
+      CAL_01E3B_CONSOLE: ${{ github.workspace }}/_a04b2/console
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Current review-only scope and frozen A04B.1 guard
+        run: |
+          python scripts/check_live_consolidation.py
+          python -O scripts/check_live_consolidation.py
+      - name: Checkout exact ri source
+        uses: actions/checkout@v4
+        with:
+          repository: OpenRGD/rgd-reality-ingress
+          ref: e2a8f8913ba8fc158858570bb536339c4ace10a4
+          path: _a04b2/ri
+          persist-credentials: false
+      - name: Checkout exact cal source
+        uses: actions/checkout@v4
+        with:
+          repository: OpenRGD/rgd-calibration
+          ref: 863b840b9988523840ce7ac76beefdc3d4306dc2
+          path: _a04b2/cal
+          persist-credentials: false
+      - name: Checkout exact prop source
+        uses: actions/checkout@v4
+        with:
+          repository: OpenRGD/rgd-proprioception
+          ref: 348f86fd97fa19fd911e0ca4a6bc82079416e16a
+          path: _a04b2/prop
+          persist-credentials: false
+      - name: Checkout exact cog source
+        uses: actions/checkout@v4
+        with:
+          repository: OpenRGD/rgd-cognition
+          ref: 3e745b3c66698d55f0de0914ad6dfe314e90e4b3
+          path: _a04b2/cog
+          persist-credentials: false
+      - name: Checkout exact core-current source
+        uses: actions/checkout@v4
+        with:
+          repository: OpenRGD/openrgd
+          ref: f658019b4c2a31b56303629ac1ae46762e68553c
+          path: _a04b2/core-current
+          persist-credentials: false
+      - name: Checkout exact core source
+        uses: actions/checkout@v4
+        with:
+          repository: OpenRGD/openrgd
+          ref: 06fd57f37b7dd810734873608e694e105258e0e0
+          path: _a04b2/core
+          persist-credentials: false
+      - name: Checkout exact cal-evol source
+        uses: actions/checkout@v4
+        with:
+          repository: OpenRGD/openrgd
+          ref: 74256e7b4e675f437d79a011a5ea04fd441aec01
+          path: _a04b2/cal-evol
+          persist-credentials: false
+      - name: Checkout exact standard source
+        uses: actions/checkout@v4
+        with:
+          repository: OpenRGD/openrgd
+          ref: afe1a831b950a4e6560f0285a0103fc4eaa343b7
+          path: _a04b2/standard
+          persist-credentials: false
+      - name: Checkout exact history source
+        uses: actions/checkout@v4
+        with:
+          repository: OpenRGD/openrgd
+          ref: e793d29ea51b95635ed052e55feb88a56853bf34
+          path: _a04b2/history
+          persist-credentials: false
+      - name: Checkout exact association source
+        uses: actions/checkout@v4
+        with:
+          repository: OpenRGD/openrgd
+          ref: 4286f632120d94d8f042737fcf5ce92e55adaeb4
+          path: _a04b2/association
+          persist-credentials: false
+      - name: Checkout exact cal-position source
+        uses: actions/checkout@v4
+        with:
+          repository: OpenRGD/rgd-calibration
+          ref: 292d42aab5e04392b736693233811734bffb603e
+          path: _a04b2/cal-position
+          persist-credentials: false
+      - name: Checkout exact console source
+        uses: actions/checkout@v4
+        with:
+          repository: OpenRGD/rgd-console
+          ref: b331dd32415eeda0d107676920a6dea91170cc4f
+          path: _a04b2/console
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Verify all source commits and original A04B.1 guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C _a04b2/ri rev-parse HEAD)" = "e2a8f8913ba8fc158858570bb536339c4ace10a4"
+          test "$(git -C _a04b2/cal rev-parse HEAD)" = "863b840b9988523840ce7ac76beefdc3d4306dc2"
+          test "$(git -C _a04b2/prop rev-parse HEAD)" = "348f86fd97fa19fd911e0ca4a6bc82079416e16a"
+          test "$(git -C _a04b2/cog rev-parse HEAD)" = "3e745b3c66698d55f0de0914ad6dfe314e90e4b3"
+          test "$(git -C _a04b2/core-current rev-parse HEAD)" = "f658019b4c2a31b56303629ac1ae46762e68553c"
+          test "$(git -C _a04b2/core rev-parse HEAD)" = "06fd57f37b7dd810734873608e694e105258e0e0"
+          test "$(git -C _a04b2/cal-evol rev-parse HEAD)" = "74256e7b4e675f437d79a011a5ea04fd441aec01"
+          test "$(git -C _a04b2/standard rev-parse HEAD)" = "afe1a831b950a4e6560f0285a0103fc4eaa343b7"
+          test "$(git -C _a04b2/history rev-parse HEAD)" = "e793d29ea51b95635ed052e55feb88a56853bf34"
+          test "$(git -C _a04b2/association rev-parse HEAD)" = "4286f632120d94d8f042737fcf5ce92e55adaeb4"
+          test "$(git -C _a04b2/cal-position rev-parse HEAD)" = "292d42aab5e04392b736693233811734bffb603e"
+          test "$(git -C _a04b2/console rev-parse HEAD)" = "b331dd32415eeda0d107676920a6dea91170cc4f"
+          test "$(git -C _a04b2/ri hash-object src/reality_ingress/supplied_view.py)" = "719509a421b113972ac6983f9498d4f2200ff1e0"
+          # The exact historical guard needs its full ancestor refs. Replay it
+          # from the parent history retained in this review checkout.
+          old="$(mktemp -d)"
+          trap 'git worktree remove --force "$old"' EXIT
+          git worktree add --detach "$old" e2a8f8913ba8fc158858570bb536339c4ace10a4
+          (cd "$old" && python -B scripts/check_live_consolidation.py && python -B -O scripts/check_live_consolidation.py)
+          git worktree remove "$old"
+          trap - EXIT
+      - name: Existing reviewed Python dependencies
+        run: python -m pip install -e _a04b2/core "jsonschema==4.23.0"
+      - name: Scope characterization and actual owner entry points
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$RI_A04B2_SOURCE/src:$RI_A04B2_SOURCE/tests_supplied_view:$RI_A04B2_SOURCE/tests_intake:$RI_A04B2_SOURCE/tests_access:$RI_A04B2_SOURCE"
+          for mode in normal optimized; do
+            flags=(-B)
+            if [ "$mode" = optimized ]; then flags+=(-O); fi
+            PYTHONPATH="$base" python "${flags[@]}" tests_a04b2/test_consumer_preflight.py ScopeReview -v
+            PYTHONPATH="$base" python "${flags[@]}" tests_a04b2/test_consumer_preflight.py CALReview -v
+            PYTHONPATH="$base:$RI_A04B2_OWNERS/prop/src" python "${flags[@]}" tests_a04b2/test_consumer_preflight.py PROPReview -v
+            PYTHONPATH="$base:$RI_A04B2_OWNERS/cog/src" python "${flags[@]}" tests_a04b2/test_consumer_preflight.py COGReview -v
+            PYTHONPATH="$base:$RI_A04B2_OWNERS/core-current/contracts/evolution/v0.2.0" python "${flags[@]}" tests_a04b2/test_consumer_preflight.py EVOLReview -v
+          done
+      - name: Preserve owner source trees and review scope
+        run: |
+          git -C _a04b2/ri diff --exit-code HEAD --
+          git -C _a04b2/cal diff --exit-code HEAD --
+          git -C _a04b2/prop diff --exit-code HEAD --
+          git -C _a04b2/cog diff --exit-code HEAD --
+          git -C _a04b2/core-current diff --exit-code HEAD --
+          git -C _a04b2/core diff --exit-code HEAD --
+          git -C _a04b2/cal-evol diff --exit-code HEAD --
+          git -C _a04b2/standard diff --exit-code HEAD --
+          git -C _a04b2/history diff --exit-code HEAD --
+          git -C _a04b2/association diff --exit-code HEAD --
+          git -C _a04b2/cal-position diff --exit-code HEAD --
+          git -C _a04b2/console diff --exit-code HEAD --
+          python scripts/check_live_consolidation.py

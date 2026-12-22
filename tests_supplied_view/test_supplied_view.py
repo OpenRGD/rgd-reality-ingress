@@ -463,13 +463,13 @@ class SuppliedViewTests(unittest.TestCase):
 class SuppliedScopeTests(unittest.TestCase):
     def test_exact_additive_scope(self):
         baseline=guard.tree(guard.A04B_BASE)
-        current=guard.tree("HEAD")
+        current=guard.tree(guard.A04B1)
         guard.verify_a04b_scope(baseline,current)
         self.assertEqual((len(baseline),len(current)),(134,138))
 
     def test_historical_source_schema_and_test_drift_rejected(self):
         baseline=guard.tree(guard.A04B_BASE)
-        current=guard.tree("HEAD")
+        current=guard.tree(guard.A04B1)
         guard.verify_a04b_scope(baseline,current)
         for path in (b"src/reality_ingress/evidence_access.py",
                      b"src/reality_ingress/integrity_inspection.py",
