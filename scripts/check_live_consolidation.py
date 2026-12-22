@@ -17,6 +17,13 @@ DOC_ORIGINAL = b"docs/RI-PROP-CAL-01-NATIVE-EVIDENCE-BOUNDARY.md"
 DOC_ORIGINAL_ENTRY = b"100644 blob 6b15582492a180e76bc45a9de5a87625cce00f57"
 A04B_BASE = "53330fec13fea6e53dd5d15cf86e4a7d8d981bd7"
 A04B_BASE_TREE = "53021ca1f48b94b66e9c9a7a12c12e9577c323f1"
+A04B1 = "e2a8f8913ba8fc158858570bb536339c4ace10a4"
+A04B1_TREE = "003b2b67f9d032adc632a938eb01f3632ce06537"
+A04B2_MODIFIED = {b"scripts/check_live_consolidation.py",
+                  b"tests_supplied_view/test_supplied_view.py"}
+A04B2_ADDITIONS = {b"tests_a04b2/test_consumer_preflight.py",
+                   b"docs/RI-A04B2-CONSUMER-PREFLIGHT.md",
+                   b".github/workflows/ri-a04b2-consumer-preflight.yml"}
 A04B_MODIFIED = {b"scripts/check_live_consolidation.py",
                  b"tests_live_consolidation/test_stored_live_integration.py"}
 A04B_ADDITIONS = {b"src/reality_ingress/supplied_view.py",
@@ -164,8 +171,21 @@ def verify_a04b_scope(expected, current):
     require(len(current) == 138, "unexpected A04B candidate inventory")
 
 
+def verify_a04b2_scope(expected, current):
+    """Review-only successor; preserve the exact A04B.1 implementation."""
+    require(len(expected) == 138, "unexpected A04B.1 inventory")
+    require(set(expected) <= set(current), "unexpected A04B.2 deletion")
+    require(set(current) - set(expected) == A04B2_ADDITIONS,
+            "unexpected A04B.2 additions")
+    require({p for p in expected if current[p] != expected[p]} == A04B2_MODIFIED,
+            "unexpected A04B.2 existing path modification")
+    require(all(current[p].startswith(b"100644 blob ")
+                for p in A04B2_MODIFIED | A04B2_ADDITIONS), "A04B.2 mode mismatch")
+    require(len(current) == 141, "unexpected A04B.2 inventory")
+
+
 def check():
-    for ref in (STORED, LIVE, UNION, DOC_MAIN, DOC_HISTORICAL, DOC_UNION, A04B_BASE):
+    for ref in (STORED, LIVE, UNION, DOC_MAIN, DOC_HISTORICAL, DOC_UNION, A04B_BASE, A04B1):
         git("merge-base", "--is-ancestor", ref, "HEAD")
     previous = COMMON
     for number, ref in LIVE_STACK:
@@ -181,13 +201,18 @@ def check():
             "frozen A04B base tree mismatch")
     baseline = tree(A04B_BASE)
     verify_documentation_scope(frozen_document_union(), baseline)
-    verify_a04b_scope(baseline, tree("HEAD"))
+    require(git("rev-parse", A04B1 + "^{tree}").decode().strip() == A04B1_TREE,
+            "frozen A04B.1 tree mismatch")
+    reviewed = tree(A04B1)
+    verify_a04b_scope(baseline, reviewed)
+    verify_a04b2_scope(reviewed, tree("HEAD"))
     # Track content and mode drift in the checkout, not untracked local data.
     git("diff", "--exit-code", "HEAD", "--")
     print("PASS historical CONS-01C scope: 127-blob union and 131-blob main")
     print("PASS CONS-01B: 132-blob documentary union, 130 unchanged, two review modifications, two additions")
     print("PASS historical documentary baseline: original #21 and runtime/schema preserved")
     print("PASS A04B.1: 134 historical blobs, 132 unchanged, two review modifications, four additions")
+    print("PASS A04B.2 preflight: 138 parent blobs, 136 unchanged, two review modifications, three additions")
     print("PASS accepted #24 source/tests and all stored implementations preserved")
     print("Scope: source candidate only. No operational or physical acceptance.")
 
@@ -196,4 +221,4 @@ if __name__ == "__main__":
     try:
         check()
     except ScopeError as error:
-        raise SystemExit("RI-A04B.1 HOLD: " + str(error))
+        raise SystemExit("RI-A04B.2 HOLD: " + str(error))
