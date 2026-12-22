@@ -7,7 +7,7 @@ the composition; these independent checks are not a shared transaction.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from hashlib import sha256
 import re
 
@@ -234,12 +234,14 @@ def supply_view(reader, temporal, owner, channel, observation_id, *, purpose,
 
 
 def recheck_view(reader, owner, channel, observation_id, *, purpose, view,
-                 include_payload=False, expected_checkpoint_sha256=None):
+                 expected_assessment_sha256, include_payload=False,
+                 expected_checkpoint_sha256=None):
     """Fresh local A04 read and exact-content comparison, no renewed report.
 
     Supply the intended observation, purpose, payload scope and independent
-    expected checkpoint explicitly. The detached view is untrusted input,
-    not a grant. A different valid channel is a separate access decision,
+    expected checkpoint and independently retained assessment digest
+    explicitly. The detached view is untrusted input, not a grant. A
+    different valid channel is a separate access decision,
     not proof that the original channel/generation survived. Success returns
     no data and cannot establish continuing authority or authenticate the
     historical temporal assessment. No A06 mutation or restamping.
@@ -248,13 +250,16 @@ def recheck_view(reader, owner, channel, observation_id, *, purpose, view,
         if (not _owner_reader(reader, owner)
                 or not _valid_request(observation_id, purpose, include_payload,
                                       expected_checkpoint_sha256)
-                or type(view) is not SuppliedEvidenceView):
+                or type(view) is not SuppliedEvidenceView
+                or type(expected_assessment_sha256) is not str
+                or _SHA.fullmatch(expected_assessment_sha256) is None):
             return _blocked("CONFIGURATION", "EXPLICIT_OWNER_SCOPE_REQUIRED")
         first, failure = _read(reader, channel, observation_id, purpose, include_payload)
         if failure is not None:
             return failure
         # Compare scope after A04's access decision, and before any A05 IO.
-        if (view.observation_id != observation_id or view.purpose != purpose
+        if (type(view.observation_id) is not str or view.observation_id != observation_id
+                or type(view.purpose) is not str or view.purpose != purpose
                 or (view.payload_bytes is not None) != include_payload
                 or type(view.reference_json) is not bytes
                 or view.reference_json != first.reference_json
@@ -266,8 +271,13 @@ def recheck_view(reader, owner, channel, observation_id, *, purpose, view,
             return _blocked("A05", "SELECTED_CHECKPOINT_NOT_MATCHED")
         # No new sidecar or time claim. Rebuild only the local value for exact
         # comparison; this does not authenticate caller-supplied historical data.
+        if (type(view.assessment_json) is not bytes
+                or not 0 < len(view.assessment_json) <= MAX_REF_BYTES
+                or _sha(view.assessment_json) != expected_assessment_sha256):
+            return _blocked("COMPARISON", "ASSESSMENT_COMMITMENT_MISMATCH")
         expected = _build(first, cp, view.assessment_json, purpose)
-        if expected != view:
+        if (any(type(getattr(view, item.name)) is not type(getattr(expected, item.name))
+                for item in fields(expected)) or expected != view):
             return _blocked("COMPARISON", "VIEW_COMMITMENT_MISMATCH")
         last, failure = _read(reader, channel, observation_id, purpose, include_payload)
         if failure is not None:
