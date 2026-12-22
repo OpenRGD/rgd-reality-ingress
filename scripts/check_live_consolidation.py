@@ -15,6 +15,14 @@ DOC_UNION = "f3033531282d69f7c64548218e414d2946b4dc3e"
 DOC_UNION_TREE = "89b8b9f697d53ddef75d577c9c1838fd891bbd3b"
 DOC_ORIGINAL = b"docs/RI-PROP-CAL-01-NATIVE-EVIDENCE-BOUNDARY.md"
 DOC_ORIGINAL_ENTRY = b"100644 blob 6b15582492a180e76bc45a9de5a87625cce00f57"
+A04B_BASE = "53330fec13fea6e53dd5d15cf86e4a7d8d981bd7"
+A04B_BASE_TREE = "53021ca1f48b94b66e9c9a7a12c12e9577c323f1"
+A04B_MODIFIED = {b"scripts/check_live_consolidation.py",
+                 b"tests_live_consolidation/test_stored_live_integration.py"}
+A04B_ADDITIONS = {b"src/reality_ingress/supplied_view.py",
+                  b"tests_supplied_view/test_supplied_view.py",
+                  b"docs/RI-A04B1-STABLE-SUPPLIED-EVIDENCE-VIEW.md",
+                  b".github/workflows/ri-a04b1-supplied-view.yml"}
 DOC_MODIFIED = {b"scripts/check_live_consolidation.py",
                 b"tests_live_consolidation/test_stored_live_integration.py"}
 DOC_ADDITIONS = {b"docs/RI-CONS-01B-CROSS-OWNER-DOCUMENTATION.md",
@@ -143,8 +151,21 @@ def verify_documentation_scope(expected, current):
     require(len(current) == 134, "unexpected documentation-stage inventory")
 
 
+def verify_a04b_scope(expected, current):
+    """Keep the entire reviewed source baseline except two review guard paths."""
+    require(len(expected) == 134, "unexpected A04B baseline inventory")
+    require(set(expected) <= set(current), "unexpected A04B deletion")
+    require(set(current) - set(expected) == A04B_ADDITIONS,
+            "unexpected A04B additions")
+    changed = {p for p in expected if current[p] != expected[p]}
+    require(changed == A04B_MODIFIED, "unexpected A04B existing path modification")
+    require(all(current[p].startswith(b"100644 blob ")
+                for p in A04B_MODIFIED | A04B_ADDITIONS), "A04B review path mode mismatch")
+    require(len(current) == 138, "unexpected A04B candidate inventory")
+
+
 def check():
-    for ref in (STORED, LIVE, UNION, DOC_MAIN, DOC_HISTORICAL, DOC_UNION):
+    for ref in (STORED, LIVE, UNION, DOC_MAIN, DOC_HISTORICAL, DOC_UNION, A04B_BASE):
         git("merge-base", "--is-ancestor", ref, "HEAD")
     previous = COMMON
     for number, ref in LIVE_STACK:
@@ -156,12 +177,17 @@ def check():
             "live historical commit count mismatch")
     # Historical CONS-01C is still checked on its exact merged tree. The
     # documentary successor has a separate, strictly bounded scope.
-    verify_documentation_scope(frozen_document_union(), tree("HEAD"))
+    require(git("rev-parse", A04B_BASE + "^{tree}").decode().strip() == A04B_BASE_TREE,
+            "frozen A04B base tree mismatch")
+    baseline = tree(A04B_BASE)
+    verify_documentation_scope(frozen_document_union(), baseline)
+    verify_a04b_scope(baseline, tree("HEAD"))
     # Track content and mode drift in the checkout, not untracked local data.
     git("diff", "--exit-code", "HEAD", "--")
     print("PASS historical CONS-01C scope: 127-blob union and 131-blob main")
     print("PASS CONS-01B: 132-blob documentary union, 130 unchanged, two review modifications, two additions")
-    print("PASS original #21 document and all runtime/schema bytes preserved")
+    print("PASS historical documentary baseline: original #21 and runtime/schema preserved")
+    print("PASS A04B.1: 134 historical blobs, 132 unchanged, two review modifications, four additions")
     print("PASS accepted #24 source/tests and all stored implementations preserved")
     print("Scope: source candidate only. No operational or physical acceptance.")
 
@@ -170,4 +196,4 @@ if __name__ == "__main__":
     try:
         check()
     except ScopeError as error:
-        raise SystemExit("RI-CONS-01B HOLD: " + str(error))
+        raise SystemExit("RI-A04B.1 HOLD: " + str(error))
