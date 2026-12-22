@@ -1,0 +1,57 @@
+name: RI-CONS-01B cross-owner documentary acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "docs/RI-PROP-CAL-01-NATIVE-EVIDENCE-BOUNDARY.md"
+      - "docs/RI-CONS-01B-CROSS-OWNER-DOCUMENTATION.md"
+      - "scripts/check_live_consolidation.py"
+      - "tests_live_consolidation/**"
+      - ".github/workflows/ri-cons-01b-documentation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/RI-PROP-CAL-01-NATIVE-EVIDENCE-BOUNDARY.md"
+      - "docs/RI-CONS-01B-CROSS-OWNER-DOCUMENTATION.md"
+      - "scripts/check_live_consolidation.py"
+      - "tests_live_consolidation/**"
+      - ".github/workflows/ri-cons-01b-documentation.yml"
+permissions:
+  contents: read
+jobs:
+  documentary-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Replay original CONS-01C guard on exact historical main
+        shell: bash
+        run: |
+          set -euo pipefail
+          old="$(mktemp -d)"
+          trap 'git worktree remove --force "$old"' EXIT
+          git worktree add --detach "$old" 250f8bf4bf5a33ef30b636e5bcdb9a104c1028f1
+          (cd "$old" && python -B scripts/check_live_consolidation.py && python -B -O scripts/check_live_consolidation.py)
+          git worktree remove "$old"
+          trap - EXIT
+      - name: Exact document union and both unchanged lane guards
+        run: |
+          python -B scripts/check_live_consolidation.py
+          python -B -O scripts/check_live_consolidation.py
+          python -B scripts/check_stored_consolidation.py
+          python -B scripts/check_live_lease_scope.py
+      - name: Exact original #21 bytes and nonempty dated successor
+        run: |
+          test "$(git hash-object docs/RI-PROP-CAL-01-NATIVE-EVIDENCE-BOUNDARY.md)" = 6b15582492a180e76bc45a9de5a87625cce00f57
+          test -s docs/RI-CONS-01B-CROSS-OWNER-DOCUMENTATION.md
+          git diff --exit-code HEAD --
