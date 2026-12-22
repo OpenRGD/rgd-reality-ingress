@@ -142,13 +142,13 @@ class StoredLiveIntegrationTests(unittest.TestCase):
 class IntegratedScopeTests(unittest.TestCase):
     def test_exact_union_and_explicit_review_scope(self):
         expected = guard.frozen_union()
-        current = guard.tree("HEAD")
+        current = guard.tree(guard.DOC_MAIN)
         guard.verify_scope(expected, current)
         self.assertEqual((len(expected), len(current)), (127, 131))
 
     def test_scope_guard_rejects_source_mode_removal_and_unexpected_additions(self):
         expected = guard.frozen_union()
-        current = guard.tree("HEAD")
+        current = guard.tree(guard.DOC_MAIN)
         guard.verify_scope(expected, current)
         source = b"src/reality_ingress/live_continuity.py"
         stored = b"src/reality_ingress/bounded_intake.py"
@@ -167,3 +167,31 @@ class IntegratedScopeTests(unittest.TestCase):
         for index, tampered in enumerate(changes):
             with self.subTest(case=index), self.assertRaises(guard.ScopeError):
                 guard.verify_scope(expected, tampered)
+
+
+class DocumentaryScopeTests(unittest.TestCase):
+    def test_exact_documentary_union_and_scope(self):
+        expected = guard.frozen_document_union()
+        current = guard.tree("HEAD")
+        guard.verify_documentation_scope(expected, current)
+        self.assertEqual((len(expected), len(current)), (132, 134))
+        self.assertEqual(current[guard.DOC_ORIGINAL], guard.DOC_ORIGINAL_ENTRY)
+
+    def test_documentary_scope_refuses_source_history_and_review_drift(self):
+        expected = guard.frozen_document_union()
+        current = guard.tree("HEAD")
+        guard.verify_documentation_scope(expected, current)
+        source = b"src/reality_ingress/live_continuity.py"
+        stored = b"src/reality_ingress/bounded_intake.py"
+        historical = guard.DOC_ORIGINAL
+        changes = [dict(current) for _ in range(7)]
+        changes[0][source] = b"100644 blob " + b"0" * 40
+        changes[1][stored] = b"100755 " + current[stored].split(b" ", 1)[1]
+        changes[2][historical] = b"100644 blob " + b"1" * 40
+        del changes[3][historical]
+        changes[4][b"unexpected.txt"] = b"100644 blob " + b"2" * 40
+        changes[5][b"scripts/check_live_consolidation.py"] = expected[b"scripts/check_live_consolidation.py"]
+        del changes[6][b"docs/RI-CONS-01B-CROSS-OWNER-DOCUMENTATION.md"]
+        for index, tampered in enumerate(changes):
+            with self.subTest(case=index), self.assertRaises(guard.ScopeError):
+                guard.verify_documentation_scope(expected, tampered)
