@@ -96,7 +96,8 @@ class SuppliedViewTests(unittest.TestCase):
     def recheck(self, channel, view, *, payload=True, **kw):
         args = dict(purpose=self.purpose, include_payload=payload, view=view,
                     expected_checkpoint_sha256=self.cp.sha256 if payload else None,
-                    expected_assessment_sha256=view.assessment_sha256)
+                    expected_assessment_sha256=view.assessment_sha256,
+                    expected_view_sha256=view.historical_commitment_sha256)
         args.update(kw)
         return supplied.recheck_view(self.reader, self.owner, channel, self.obs, **args)
 
@@ -431,7 +432,8 @@ class SuppliedViewTests(unittest.TestCase):
             return supplied.recheck_view(fresh,self.owner,channel,self.obs,
                 purpose=self.purpose,view=v,include_payload=True,
                 expected_checkpoint_sha256=self.cp.sha256,
-                expected_assessment_sha256=v.assessment_sha256)
+                expected_assessment_sha256=v.assessment_sha256,
+                expected_view_sha256=v.historical_commitment_sha256)
         self.blocked(check(ch),"A04")
         new=fresh.grant(self.owner,self.obs,purpose=self.purpose,
                          ttl_seconds=1,payload=True,max_reads=2)

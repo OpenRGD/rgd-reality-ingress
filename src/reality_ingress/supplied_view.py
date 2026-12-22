@@ -1,4 +1,4 @@
-"""RI-A04B.1: owner-composed, detached stored-evidence views.
+"""RI-A04B.2.1: owner-composed, detached stored-evidence views.
 
 Local trusted-host candidate only. No new reader, grant, source profile,
 transport, persistent cache, time authority, or consumer admission.
@@ -17,7 +17,8 @@ from . import temporal_review as a06
 from .generic import SCHEMA_REF, canonical_json
 from .session_binding import MAX_REF_BYTES, _decode
 
-PROFILE = "ri.supplied-evidence-view.local.v0.1-candidate"
+PROFILE = "ri.supplied-evidence-view.local.v0.2-candidate"
+COMMITMENT_PROFILE = "ri.supplied-evidence-view.commitment.v0.1-candidate"
 _SHA = re.compile(r"[0-9a-f]{64}\Z")
 _ID = re.compile(r"obs_[0-9a-f]{32}\Z")
 
@@ -62,6 +63,31 @@ class SuppliedEvidenceView:
     decision_eligible: bool = False
     current_authority_verified: bool = False
     erasure_verified: bool = False
+
+    @property
+    def historical_commitment_json(self) -> bytes:
+        """Domain-separated exact-view manifest; not an authority receipt.
+
+        All scalar fields are included. Each bytes field is represented by
+        its own exact byte SHA-256/length, or null when absent. No raw bytes,
+        channel, credential or asserted delivery generation is serialized.
+        The owner must retain the expected digest independently at supply;
+        recomputing it from a later presented view is not verification.
+        """
+        raw_fields = {"reference_json", "payload_bytes", "checkpoint_json", "assessment_json"}
+        manifest = {}
+        for item in fields(self):
+            value = getattr(self, item.name)
+            if item.name in raw_fields:
+                manifest[item.name] = (None if value is None else
+                    {"sha256": _sha(value), "size_bytes": len(value)})
+            else:
+                manifest[item.name] = value
+        return canonical_json({"commitment_profile": COMMITMENT_PROFILE, "view": manifest})
+
+    @property
+    def historical_commitment_sha256(self) -> str:
+        return _sha(self.historical_commitment_json)
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,34 +167,79 @@ def _same_access(first, last):
             last.reference_json, last.payload_bytes)
 
 
-def _historical_report(access, raw):
-    """Reuse A06's actual supplied-input validator and compare the sidecar.
+class AssessmentCoherenceError(ValueError):
+    """Fixed diagnostic for an inconsistent supplied historical report."""
 
-    This validates content consistency, not a signature or source identity.
-    No independent clock claim is accepted in this increment.
+
+def _historical_report(access, raw):
+    """Check the exact no-clock-claim A06 output against its actual input.
+
+    Reuse A06's input validator, clock declaration and integer domain.
+    The existing historical sequence relation is not recomputed: its
+    ledger-dependent value is retained in the independently committed
+    report. This is a coherence check, not a second assessment or a time
+    qualification engine. Canonical byte equality also rejects bool/int,
+    missing/extra fields and alternative encodings.
     """
-    ref, fingerprint, _, _ = a06._input(access)
-    report = _decode(raw, MAX_REF_BYTES)
-    if (canonical_json(report) != raw or report["schema_version"] != a06.PROFILE
-            or report["observation_id"] != ref["observation_id"]
-            or report["reference_content_sha256"] != fingerprint
-            or report["payload_sha256_hex"] != ref["payload_sha256_hex"]
-            or report["presentation"] not in a06.PRESENTATIONS
-            or report["original_receipt"]["received_monotonic_ns"] != ref["time"]["received_monotonic_ns"]
-            or report["original_receipt"]["clock_domain_id"] != ref["time"]["clock_domain_id"]
-            or report["original_receipt"]["boot_id"] != ref["time"]["boot_id"]
-            or report["receipt_age_state"] != "UNKNOWN"
-            or report["receipt_age_ns"] is not None
-            or report["receipt_clock_relation"] != "NOT_ESTABLISHED"
-            or report["source_time_status"] != "UNKNOWN"
-            or report["source_measurement_freshness"] != "UNKNOWN"
-            or report["source_measurement_time"] is not None
-            or report["chronograf_anchor_ref"] is not None
-            or any(report[k] is not False for k in (
-                "live_delivery", "source_verified", "robot_binding_verified",
-                "history_committed", "actuation_enabled", "decision_eligible"))):
-        raise ValueError("INCONSISTENT_HISTORICAL_REPORT")
-    return ref, fingerprint
+    try:
+        ref, fingerprint, key, stamp = a06._input(access)
+        report = _decode(raw, MAX_REF_BYTES)
+        presentation = report["presentation"]
+        relation = report["sequence_relation"]
+        if (type(presentation) is not str or presentation not in a06.PRESENTATIONS
+                or type(relation) is not str
+                or relation not in (("NOT_RESOLVED",) if key is None else
+                                    ("FIRST_IN_SCOPE", "IN_ORDER", "OUT_OF_ORDER"))):
+            raise ValueError("ASSESSMENT_SCOPE")
+        clock = a06.HostClock(**report["assessment_clock"]).record()
+        assessed = a06._counter(report["assessment_monotonic_ns"])
+        limit = a06._counter(report["receipt_age_limit_ns"])
+        if not 0 < limit <= a06.MAX_RECEIPT_AGE_NS:
+            raise ValueError("ASSESSMENT_LIMIT")
+        original = ref["time"]
+        expected = {
+            "schema_version": a06.PROFILE,
+            "observation_id": ref["observation_id"],
+            "reference_content_sha256": fingerprint,
+            "payload_sha256_hex": ref["payload_sha256_hex"],
+            "presentation": presentation,
+            "sequence_relation": relation,
+            "source_session_id": key.session_id if key is not None else None,
+            "original_receipt": {
+                "clock_domain_id": original["clock_domain_id"],
+                "boot_id": original["boot_id"],
+                "received_monotonic_ns": original["received_monotonic_ns"],
+                "received_unix_estimate_ns": stamp["received_unix_estimate_ns"] if stamp else None,
+                "host_wall_pair_span_ns": stamp["host_wall_pair_span_ns"] if stamp else None,
+                "receive_timestamp_method": stamp["receive_timestamp_method"] if stamp else None,
+            },
+            "publisher_host_label": None,
+            "receipt_clock_relation": "NOT_ESTABLISHED",
+            "receipt_age_ns": None,
+            "receipt_age_state": "UNKNOWN",
+            "receipt_age_limit_ns": limit,
+            "assessment_clock": clock,
+            "assessment_monotonic_ns": assessed,
+            "import_mark": None,
+            "verification_mark": None,
+            "source_measurement_time": None,
+            "source_time_status": "UNKNOWN",
+            "source_measurement_freshness": "UNKNOWN",
+            "source_time_uncertainty_ns": None,
+            "chronograf_anchor_ref": None,
+            "chronograf_status": "UNRESOLVED",
+            "live_delivery": False,
+            "source_verified": False,
+            "robot_binding_verified": False,
+            "history_committed": False,
+            "actuation_enabled": False,
+            "decision_eligible": False,
+        }
+        if canonical_json(expected) != raw:
+            raise ValueError("ASSESSMENT_SCOPE")
+        return ref, fingerprint
+    except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
+        raise AssessmentCoherenceError("ASSESSMENT_VIEW_INCOHERENT") from None
 
 
 def _build(access, cp, report, purpose):
@@ -229,19 +300,23 @@ def supply_view(reader, temporal, owner, channel, observation_id, *, purpose,
         if not _same_access(first, last):
             return _blocked("A04_RECHECK", "VIEW_CHANGED")
         return SuppliedViewResult("SUPPLIED", "A04B", "HISTORICAL_VIEW_ONLY", candidate)
+    except AssessmentCoherenceError:
+        return _blocked("A06", "ASSESSMENT_VIEW_INCOHERENT")
     except (ValueError, TypeError, KeyError, OSError, RuntimeError, OverflowError, RecursionError):
         return _blocked("COMPOSITION", "LOCAL_REVIEW_REJECTED")
 
 
 def recheck_view(reader, owner, channel, observation_id, *, purpose, view,
-                 expected_assessment_sha256, include_payload=False,
-                 expected_checkpoint_sha256=None):
+                 expected_assessment_sha256, expected_view_sha256=None,
+                 include_payload=False, expected_checkpoint_sha256=None):
     """Fresh local A04 read and exact-content comparison, no renewed report.
 
     Supply the intended observation, purpose, payload scope and independent
-    expected checkpoint and independently retained assessment digest
-    explicitly. The detached view is untrusted input, not a grant. A
-    different valid channel is a separate access decision,
+    expected checkpoint, assessment and whole-view commitment explicitly.
+    The whole-view digest must be independently retained at original supply;
+    it is not an issuer signature or proof of historical delivery generation.
+    The detached view is untrusted input, not a grant. A different valid
+    channel is a separate access decision,
     not proof that the original channel/generation survived. Success returns
     no data and cannot establish continuing authority or authenticate the
     historical temporal assessment. No A06 mutation or restamping.
@@ -252,7 +327,10 @@ def recheck_view(reader, owner, channel, observation_id, *, purpose, view,
                                       expected_checkpoint_sha256)
                 or type(view) is not SuppliedEvidenceView
                 or type(expected_assessment_sha256) is not str
-                or _SHA.fullmatch(expected_assessment_sha256) is None):
+                or _SHA.fullmatch(expected_assessment_sha256) is None
+                or type(expected_view_sha256) is not str
+                or _SHA.fullmatch(expected_view_sha256) is None
+                or type(view.profile) is not str or view.profile != PROFILE):
             return _blocked("CONFIGURATION", "EXPLICIT_OWNER_SCOPE_REQUIRED")
         first, failure = _read(reader, channel, observation_id, purpose, include_payload)
         if failure is not None:
@@ -279,11 +357,15 @@ def recheck_view(reader, owner, channel, observation_id, *, purpose, view,
         if (any(type(getattr(view, item.name)) is not type(getattr(expected, item.name))
                 for item in fields(expected)) or expected != view):
             return _blocked("COMPARISON", "VIEW_COMMITMENT_MISMATCH")
+        if expected.historical_commitment_sha256 != expected_view_sha256:
+            return _blocked("COMPARISON", "HISTORICAL_VIEW_COMMITMENT_MISMATCH")
         last, failure = _read(reader, channel, observation_id, purpose, include_payload)
         if failure is not None:
             return _blocked("A04_RECHECK", failure.reason)
         if not _same_access(first, last):
             return _blocked("A04_RECHECK", "VIEW_CHANGED")
         return SuppliedViewResult("MATCHED_LOCAL_CONTENT", "A04B", "FRESH_READ_NOT_CONTINUING_AUTHORITY")
+    except AssessmentCoherenceError:
+        return _blocked("A06", "ASSESSMENT_VIEW_INCOHERENT")
     except (ValueError, TypeError, KeyError, OSError, RuntimeError, OverflowError, RecursionError):
         return _blocked("COMPOSITION", "LOCAL_REVIEW_REJECTED")
