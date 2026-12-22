@@ -372,7 +372,7 @@ class SuppliedViewTests(unittest.TestCase):
         self.assertEqual(io.call_count,2)
         self.assertTrue(all(call.args[0]==self.store.observations for call in io.call_args_list))
 
-    def test_same_id_collision_and_sequence_alias_remain_blocked(self):
+    def test_sequence_alias_remains_blocked(self):
         self.register()
         self.assertEqual(self.supply(self.grant(max_reads=2)).status,"SUPPLIED")
         row=self.make_row(self.scope)
@@ -388,6 +388,56 @@ class SuppliedViewTests(unittest.TestCase):
             purpose=self.purpose,include_payload=True,expected_checkpoint_sha256=cp.sha256)
         self.blocked(result,"A06")
 
+    def test_raw_envelope_commitment_distinct_from_semantic_reference(self):
+        self.register()
+        v=self.supply(self.grant(max_reads=2)).view
+        path=self.store.observations/(self.obs+".json")
+        # A04 sees the same semantic envelope/ref; A05 exact raw checkpoint
+        # must nevertheless reject different serialization at a later check.
+        path.write_text(json.dumps(json.loads(path.read_bytes()), indent=2))
+        first=self.reader.read(self.grant(max_reads=1), self.obs,
+            purpose=self.purpose,include_payload=True)
+        self.assertEqual(first.reference_json,v.reference_json)
+        self.assertEqual(first.payload_bytes,v.payload_bytes)
+        self.blocked(self.recheck(self.grant(max_reads=2),v),"A05")
+        self.assertEqual(v.checkpoint_sha256,self.cp.sha256)
+
+    def test_recheck_expiry_during_inspection_returns_no_match(self):
+        self.register()
+        v=self.supply(self.grant(max_reads=2)).view
+        ch=self.grant(ttl=1,max_reads=2)
+        verify=a05.verify_selected
+        def expire(*args, **kw):
+            result=verify(*args,**kw)
+            self.clock.advance(1)
+            return result
+        with patch.object(a05,"verify_selected",side_effect=expire):
+            self.blocked(self.recheck(ch,v),"A04_RECHECK")
+        self.assertEqual(self.temporal.stats(self.owner)["records"],1)
+
+    def test_retention_and_reader_replacement_do_not_revive_old_channel(self):
+        self.register(retention=1)
+        ch=self.grant(max_reads=4)
+        v=self.supply(ch).view
+        self.clock.advance(1)
+        self.blocked(self.recheck(ch,v),"A04")
+        self.reader.close(self.owner)
+        fresh=a04.LocalEvidenceReader(self.store.root,owner=self.owner,clock_ns=self.clock)
+        self.addCleanup(fresh.close,self.owner)
+        fresh.register_evidence(self.owner,canonical_json(self.ref),
+             purposes=frozenset({self.purpose}),retention_seconds=60,
+             metadata_consent=True,payload_consent=True)
+        def check(channel):
+            return supplied.recheck_view(fresh,self.owner,channel,self.obs,
+                purpose=self.purpose,view=v,include_payload=True,
+                expected_checkpoint_sha256=self.cp.sha256,
+                expected_assessment_sha256=v.assessment_sha256)
+        self.blocked(check(ch),"A04")
+        new=fresh.grant(self.owner,self.obs,purpose=self.purpose,
+                         ttl_seconds=1,payload=True,max_reads=2)
+        self.assertEqual(check(new).status,"MATCHED_LOCAL_CONTENT")
+        self.assertFalse(check(ch).current_authority_verified)
+
     def test_unknown_profile_cannot_be_promoted_by_composition(self):
         for ref in (dict(self.ref,modality="joint"),dict(self.ref,modality="encoder"),
                     dict(self.ref,modality="audio",payload_media_type="audio/wav")):
@@ -399,10 +449,6 @@ class SuppliedViewTests(unittest.TestCase):
         self.register()
         before={p.relative_to(self.store.root):p.read_bytes()
                 for p in self.store.root.rglob("*") if p.is_file()}
-        with patch.object(EvidenceStore,"verify",side_effect=AssertionError("global scan")), \
-                patch.object(self.reader,"grant",side_effect=AssertionError("new grant")):
-            # Grant before the patched composition in the separate test below.
-            pass
         ch=self.grant(max_reads=4)
         with patch.object(EvidenceStore,"verify",side_effect=AssertionError("global scan")), \
                 patch.object(self.reader,"grant",side_effect=AssertionError("new grant")):
