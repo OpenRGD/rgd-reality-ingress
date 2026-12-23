@@ -1,4 +1,35 @@
-# RI-INTEGRATION-01 — Handoff per le repository OpenRGD
+# RI-INTEGRATION-01 — Owner coordination and handoff index
+
+## Current coordination checkpoint — 23 December 2026
+
+The [v0.2 registry snapshot](../compatibility/registry.snapshot-2026-12-23.json)
+is the dated review index; [master issue #6](https://github.com/OpenRGD/rgd-reality-ingress/issues/6)
+and [historical decision register #15](https://github.com/OpenRGD/rgd-reality-ingress/pull/15)
+remain the coordination anchors. No new decision registry or owner routing
+layer is introduced. The ten original briefs below are historical requests,
+not present-day admission, installed state or release status.
+
+| Route | Current request / evidence |
+| --- | --- |
+| H01 cameras | [Pilot #5](https://github.com/OpenRGD/rgd-reality-ingress/issues/5), owner binding and media policy open |
+| H02 Console/PERIPH/IMU | Stored a5 and synthetic pairing accepted within exact historical scope; A07/G0, D01/D03/D04 and native producer unresolved |
+| H03 Voice | [#9](https://github.com/OpenRGD/rgd-voice/pull/9), metadata-only candidate |
+| H04 CAL | [#31](https://github.com/OpenRGD/rgd-calibration/pull/31#issuecomment-7971497008), independent A04B.2.2 return pending, native admission HOLD |
+| H05 COG | [#21](https://github.com/OpenRGD/rgd-cognition/pull/21#issuecomment-7971498824), independent A04B.2.2 return, UTC and B.3B pending |
+| H06 Visual | [#11](https://github.com/OpenRGD/rgd-visual-feedback/pull/11), status report only |
+| H07 Perception | Repository unavailable to current connector; A10 extraction/licensing pending |
+| H08 Pulse | [#14](https://github.com/OpenRGD/rgd-pulse/pull/14), documentary compatibility, independent K3/K4 |
+| H09 Chronograf | [Exact #24 synthetic ACCEPT](https://github.com/OpenRGD/rgd-reality-ingress/pull/15#issuecomment-7907748340), actual qualified relation HOLD |
+| H10 Core/History | R06/R07 design; independent actual authority and historical access HOLD |
+| X01 PROP | [#18](https://github.com/OpenRGD/rgd-proprioception/pull/18#issuecomment-7971498026), A04B.2.2 purpose and native source HOLD |
+| X02 EVOL | [#53 historical thread](https://github.com/OpenRGD/openrgd/pull/53#issuecomment-7971499568), corrected crosslink preflight not independent return; purpose and canonical access HOLD |
+
+For A04B.2.2 use exact corrected [RI #29](https://github.com/OpenRGD/rgd-reality-ingress/pull/29#issuecomment-7968518203),
+not superseded #27. No silent diagnostic-purpose mapping, new grant or
+consumer repin. Report ACCEPT/CHANGE/HOLD and exact evidence to #29/master #6.
+No new physical or operational authorization.
+
+## Historical handoff pack — 24 November 2026
 
 **24 novembre 2026 · packet di coordinamento · candidato/non-normativo.**
 Questi handoff sono **messaggi pronti da inoltrare alle chat dedicate** dei rispettivi moduli; sono versionati nella [PR #4 Reality Ingress](https://github.com/OpenRGD/rgd-reality-ingress/pull/4), non modificano le repository destinatarie e non autorizzano deployment, acquisizione, mutazioni storiche o attuazione.
