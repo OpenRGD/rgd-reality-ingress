@@ -1,0 +1,780 @@
+{
+  "registry_version": "ri.compatibility-registry.v0.2-candidate",
+  "snapshot_date": "2026-12-23",
+  "normative": false,
+  "runtime_authority": false,
+  "physical_commissioning": false,
+  "remote_ci_reexecuted": false,
+  "baseline": {
+    "repository": "OpenRGD/rgd-reality-ingress",
+    "commit": "53330fec13fea6e53dd5d15cf86e4a7d8d981bd7",
+    "tree": "53021ca1f48b94b66e9c9a7a12c12e9577c323f1",
+    "tracked_blobs": 134,
+    "package_version": "0.4.0",
+    "frozen_files": [
+      {
+        "path": "contracts/consumer-observation-ref.v0.1-candidate.schema.json",
+        "git_blob_sha1": "3d92e074e71593bf6db0a735394c628ea131668d",
+        "mode": "100644"
+      },
+      {
+        "path": "contracts/integrity-checkpoint.v0.1-candidate.schema.json",
+        "git_blob_sha1": "cf8109275250043e64ccb1eaa032cac5508328b0",
+        "mode": "100644"
+      },
+      {
+        "path": "contracts/temporal-assessment.v0.1-candidate.schema.json",
+        "git_blob_sha1": "fc2726eef26ccb0b3c93da386be08e2ed9dd7f79",
+        "mode": "100644"
+      },
+      {
+        "path": "docs/compatibility/registry.snapshot-2026-11-26-cal-021-c.json",
+        "git_blob_sha1": "f5efbc523fd71bbea10b9e6bbb6f0e91bf297cd8",
+        "mode": "100644"
+      },
+      {
+        "path": "docs/compatibility/registry.v0.1.json",
+        "git_blob_sha1": "1706b837f60d23bb68a672d4566bd76911810b41",
+        "mode": "100644"
+      },
+      {
+        "path": "docs/compatibility/registry.v0.1.schema.json",
+        "git_blob_sha1": "f8bfa0f64e1b324af619a88dafef2b21e2171728",
+        "mode": "100644"
+      },
+      {
+        "path": "pyproject.toml",
+        "git_blob_sha1": "1452bd061c028f76e9f6382a06bd02b55f798f75",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/__init__.py",
+        "git_blob_sha1": "30f9ef2c7861245d2090ca81e803e1dc24248b1f",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/__main__.py",
+        "git_blob_sha1": "4e28416e104515e90fca4b69cc60d0c61fd15d61",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/bounded_intake.py",
+        "git_blob_sha1": "250819ed97d51e2cb1c343d38b43d10c2a2abd55",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/calibration.py",
+        "git_blob_sha1": "7f3d5559074d7f92feacc0bd2c00a293cf557989",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/camera.py",
+        "git_blob_sha1": "02457ad7bf5fe2c40246f8ddbd3adace64385bf0",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/cli.py",
+        "git_blob_sha1": "8cff9d013478e85a19400400cfca8b2130fc996b",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/consumer_ref.py",
+        "git_blob_sha1": "a34f4cbd924b58c849af215d175500f5a5ca2ece",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/consumers.py",
+        "git_blob_sha1": "a7769f98832cb61c2c98d637b55ba020021474fe",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/derivations.py",
+        "git_blob_sha1": "47ee85073cc3d8a86939960aa9ae62847ec19950",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/evidence.py",
+        "git_blob_sha1": "b8d91cb52c8aadbedd23b2380d8d10e127eda7ce",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/evidence_access.py",
+        "git_blob_sha1": "42cf218b38b49083e2201e10fa2f33bba94ed6df",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/fiducials.py",
+        "git_blob_sha1": "88bfdb571b6aafbd7b1be7dc001be2916c2480d4",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/generic.py",
+        "git_blob_sha1": "ce37925610314302b6332cff5dd342dc6ac36df0",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/integrity_inspection.py",
+        "git_blob_sha1": "56180c92e05809378ef0e5618a7a41ae9dd8aa4a",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/interop_numeric.py",
+        "git_blob_sha1": "415cb648887e108b9f47a702b0f99a2e341d56b7",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/live_continuity.py",
+        "git_blob_sha1": "0308a8a8d4506069faec9ae74cd74c000befddb3",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/live_delivery.py",
+        "git_blob_sha1": "2431ea49249fb2b92dd00836d06dbeda49dad7c3",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/live_lease.py",
+        "git_blob_sha1": "ff29c6e14d23721b4259278d222ea0828622f473",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/live_pairing.py",
+        "git_blob_sha1": "8757406568f4b6e1b99d9f4a1e850f712585eae0",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/model.py",
+        "git_blob_sha1": "75d18c131e6855148be10df0205f8f783b739243",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/perception.py",
+        "git_blob_sha1": "56e98716765885cfcb5c6bc3168be27fbea051c8",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/session_binding.py",
+        "git_blob_sha1": "d4501f400c1e9b552c656ba726318abc5e79f6f6",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/synthetic.py",
+        "git_blob_sha1": "dcd8eca2be19e310ba5d355197e08c1a593e3fc4",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/telemetry_hook.py",
+        "git_blob_sha1": "ed45db8ae92bc6604ac2d60fa7fe129f5396d808",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/temporal_probe.py",
+        "git_blob_sha1": "581de839a82e069c83fd06237d4057ceec03b266",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/temporal_review.py",
+        "git_blob_sha1": "0631661926c31eb4dc37127690aad723acacc11d",
+        "mode": "100644"
+      },
+      {
+        "path": "src/reality_ingress/timebase.py",
+        "git_blob_sha1": "f6e2bdc998cd8e63822a225c5276cf7536926e58",
+        "mode": "100644"
+      }
+    ]
+  },
+  "principles": {
+    "conditional_determinism": true,
+    "physical_truth_guaranteed": false,
+    "operational_determinism_proven": false,
+    "independent_authority_required": true,
+    "explicit_uncertainty": true
+  },
+  "historical_routes": [
+    {
+      "id": "RI-H01",
+      "name": "Paky-01 cameras",
+      "status": "awaiting_return",
+      "checkpoints": [],
+      "open_gates": [
+        "A07_CAMERA",
+        "SOURCE_BINDING",
+        "MEDIA_CONSENT"
+      ],
+      "source": "https://github.com/OpenRGD/rgd-reality-ingress/issues/5"
+    },
+    {
+      "id": "RI-H02",
+      "name": "Console / PERIPH / IMU",
+      "status": "scoped_candidate",
+      "checkpoints": [
+        "IMU-A5",
+        "CONSOLE-24",
+        "CONSOLE-OBSERVED",
+        "PERIPH-4"
+      ],
+      "open_gates": [
+        "A07_G0",
+        "D01",
+        "D03",
+        "D04",
+        "NATIVE_SOURCE"
+      ],
+      "source": "https://github.com/OpenRGD/rgd-reality-ingress/blob/53330fec13fea6e53dd5d15cf86e4a7d8d981bd7/docs/RI-CONS-01B-CROSS-OWNER-DOCUMENTATION.md"
+    },
+    {
+      "id": "RI-H03",
+      "name": "Voice",
+      "status": "scoped_candidate",
+      "checkpoints": [
+        "VOICE-9"
+      ],
+      "open_gates": [
+        "A08_AUDIO",
+        "MEDIA_CONSENT",
+        "PERIPH_AUDIO_OWNER"
+      ],
+      "source": "https://github.com/OpenRGD/rgd-voice/pull/9"
+    },
+    {
+      "id": "RI-H04",
+      "name": "Calibration",
+      "status": "scoped_candidate",
+      "checkpoints": [
+        "CAL-31"
+      ],
+      "open_gates": [
+        "A04B_OWNER_RETURN",
+        "NATIVE_SOURCE",
+        "METROLOGY"
+      ],
+      "source": "https://github.com/OpenRGD/rgd-calibration/pull/31"
+    },
+    {
+      "id": "RI-H05",
+      "name": "Cognition",
+      "status": "scoped_candidate",
+      "checkpoints": [
+        "COG-21"
+      ],
+      "open_gates": [
+        "A04B_OWNER_RETURN",
+        "UTC_PRECISION",
+        "B3B",
+        "WORK"
+      ],
+      "source": "https://github.com/OpenRGD/rgd-cognition/pull/21"
+    },
+    {
+      "id": "RI-H06",
+      "name": "Visual Feedback",
+      "status": "scoped_candidate",
+      "checkpoints": [
+        "VISUAL-11"
+      ],
+      "open_gates": [
+        "ACTUAL_OPTICAL_PROOF",
+        "DERIVED_INTERFACE"
+      ],
+      "source": "https://github.com/OpenRGD/rgd-visual-feedback/pull/11"
+    },
+    {
+      "id": "RI-H07",
+      "name": "Perception",
+      "status": "blocked_repository_unavailable",
+      "checkpoints": [],
+      "open_gates": [
+        "A10_EXTRACTION",
+        "LICENSE_REVIEW",
+        "DERIVED_INTERFACE"
+      ],
+      "source": "https://github.com/OpenRGD/rgd-reality-ingress/blob/53330fec13fea6e53dd5d15cf86e4a7d8d981bd7/docs/handoffs/RI-TO-PERCEPTION.md"
+    },
+    {
+      "id": "RI-H08",
+      "name": "Pulse / Chronoscope",
+      "status": "review_only",
+      "checkpoints": [
+        "PULSE-14"
+      ],
+      "open_gates": [
+        "OPTIONAL_DIAGNOSTICS",
+        "QUALIFIED_TIME"
+      ],
+      "source": "https://github.com/OpenRGD/rgd-pulse/pull/14"
+    },
+    {
+      "id": "RI-H09",
+      "name": "Chronograf",
+      "status": "scoped_candidate",
+      "checkpoints": [
+        "CHR-16"
+      ],
+      "open_gates": [
+        "D03",
+        "QUALIFIED_TIME",
+        "JOINT_OPERATIONAL_ACCEPTANCE"
+      ],
+      "source": "https://github.com/OpenRGD/rgd-reality-ingress/pull/15#issuecomment-7907748340"
+    },
+    {
+      "id": "RI-H10",
+      "name": "Core / Identity / History",
+      "status": "scoped_candidate",
+      "checkpoints": [
+        "CORE-R06-R07"
+      ],
+      "open_gates": [
+        "D04",
+        "WORK",
+        "HISTORY_AUTHORITY",
+        "UTC_PRECISION"
+      ],
+      "source": "https://github.com/OpenRGD/openrgd/blob/f658019b4c2a31b56303629ac1ae46762e68553c/docs/reconciliation/core-cons-01/README.md#r06"
+    }
+  ],
+  "supplemental_routes": [
+    {
+      "id": "RI-X01",
+      "name": "Proprioception",
+      "status": "scoped_candidate",
+      "checkpoints": [
+        "PROP-18"
+      ],
+      "open_gates": [
+        "A04B_OWNER_RETURN",
+        "PROP_PURPOSE",
+        "NATIVE_SOURCE",
+        "BODY_BINDING"
+      ],
+      "source": "https://github.com/OpenRGD/rgd-proprioception/pull/18"
+    },
+    {
+      "id": "RI-X02",
+      "name": "Evolution",
+      "status": "review_only",
+      "checkpoints": [
+        "EVOL-REVIEW"
+      ],
+      "open_gates": [
+        "A04B_OWNER_RETURN",
+        "EVOL_PURPOSE",
+        "BODY_BINDING",
+        "HISTORY_AUTHORITY"
+      ],
+      "source": "https://github.com/OpenRGD/openrgd/pull/53"
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "RI-MAIN",
+      "repository": "OpenRGD/rgd-reality-ingress",
+      "commit": "53330fec13fea6e53dd5d15cf86e4a7d8d981bd7",
+      "pull_request": 26,
+      "state_at_review": "merged_main",
+      "evidence_kind": "source_regression",
+      "disposition": "source_pass",
+      "ci": {
+        "event": "push",
+        "returned": 15,
+        "success": 15,
+        "example_run_id": 51074138636,
+        "tested_commit": "53330fec13fea6e53dd5d15cf86e4a7d8d981bd7"
+      },
+      "sources": [
+        "https://github.com/OpenRGD/rgd-reality-ingress/pull/26#issuecomment-7953463560",
+        "https://github.com/OpenRGD/rgd-reality-ingress/actions/runs/51074138636"
+      ],
+      "scope": "Consolidated Stored and synthetic Live source; retained 357 distinct local methods / 1428 executions at recorded post-merge acceptance.",
+      "limits": "No physical commissioning or joint operational acceptance."
+    },
+    {
+      "id": "RI-LIVE-22",
+      "repository": "OpenRGD/rgd-reality-ingress",
+      "commit": "0ac1502e805dbb060b5eab6bdda09e48a7d83161",
+      "pull_request": 22,
+      "state_at_review": "closed_consolidated",
+      "evidence_kind": "synthetic_conformance",
+      "disposition": "change",
+      "ci": {
+        "event": "pull_request",
+        "returned": 13,
+        "success": 13,
+        "example_run_id": 50662000701,
+        "tested_commit": "0ac1502e805dbb060b5eab6bdda09e48a7d83161"
+      },
+      "sources": [
+        "https://github.com/OpenRGD/rgd-reality-ingress/pull/15#issuecomment-7894266287"
+      ],
+      "scope": "Historical receiver order negative finding despite green original CI.",
+      "limits": "Superseded by #24, not an accepted implementation."
+    },
+    {
+      "id": "RI-LIVE-24",
+      "repository": "OpenRGD/rgd-reality-ingress",
+      "commit": "b99f6712e04ae43f2fd0d5d02e75c52353a7bc04",
+      "pull_request": 24,
+      "state_at_review": "closed_consolidated",
+      "evidence_kind": "synthetic_conformance",
+      "disposition": "accept_scoped",
+      "ci": {
+        "event": "pull_request",
+        "returned": 13,
+        "success": 13,
+        "example_run_id": 50693091310,
+        "tested_commit": "b99f6712e04ae43f2fd0d5d02e75c52353a7bc04"
+      },
+      "sources": [
+        "https://github.com/OpenRGD/rgd-reality-ingress/pull/15#issuecomment-7907748340",
+        "https://github.com/OpenRGD/rgd-reality-ingress/pull/24#issuecomment-7896482919"
+      ],
+      "scope": "Corrected receiver-order fixture, independently accepted by Chronograf; source retained on main.",
+      "limits": "No qualified physical clock, actual authority or transport."
+    },
+    {
+      "id": "RI-A04B-27",
+      "repository": "OpenRGD/rgd-reality-ingress",
+      "commit": "e2a8f8913ba8fc158858570bb536339c4ace10a4",
+      "pull_request": 27,
+      "state_at_review": "open_draft",
+      "evidence_kind": "source_regression",
+      "disposition": "change",
+      "ci": {
+        "event": "pull_request",
+        "returned": 17,
+        "success": 17,
+        "example_run_id": 51157630466,
+        "tested_commit": "e2a8f8913ba8fc158858570bb536339c4ace10a4"
+      },
+      "sources": [
+        "https://github.com/OpenRGD/rgd-reality-ingress/pull/27#issuecomment-7965976261",
+        "https://github.com/OpenRGD/rgd-reality-ingress/pull/28#issuecomment-7967213578"
+      ],
+      "scope": "Initial supplied view source PASS, subsequently F01/F02 identified.",
+      "limits": "Frozen historical candidate; do not merge on its own."
+    },
+    {
+      "id": "RI-A04B-28",
+      "repository": "OpenRGD/rgd-reality-ingress",
+      "commit": "5b041bf397073b516b91122a18c0da913a02d162",
+      "pull_request": 28,
+      "state_at_review": "open_draft",
+      "evidence_kind": "ri_led_preflight",
+      "disposition": "change",
+      "ci": {
+        "event": "pull_request",
+        "returned": 16,
+        "success": 16,
+        "example_run_id": 51166176230,
+        "tested_commit": "5b041bf397073b516b91122a18c0da913a02d162"
+      },
+      "sources": [
+        "https://github.com/OpenRGD/rgd-reality-ingress/pull/28#issuecomment-7967213578"
+      ],
+      "scope": "Actual CAL/PROP/COG/EVOL preflight; eight methods / 32 executions reproduce F01 and purpose limitations.",
+      "limits": "Review-only, no independent consumer acceptance."
+    },
+    {
+      "id": "RI-A04B-29",
+      "repository": "OpenRGD/rgd-reality-ingress",
+      "commit": "bfe9e36d8f7878bbc8facf023e28a13d83ce5583",
+      "pull_request": 29,
+      "state_at_review": "open_draft",
+      "evidence_kind": "ri_led_preflight",
+      "disposition": "source_pass",
+      "ci": {
+        "event": "pull_request",
+        "returned": 16,
+        "success": 16,
+        "example_run_id": 51175081610,
+        "tested_commit": "bfe9e36d8f7878bbc8facf023e28a13d83ce5583"
+      },
+      "sources": [
+        "https://github.com/OpenRGD/rgd-reality-ingress/pull/29#issuecomment-7968518203",
+        "https://github.com/OpenRGD/rgd-reality-ingress/issues/6#issuecomment-7971495180"
+      ],
+      "scope": "Corrected v0.2-candidate: F01 and local historical scope commitment; 18 new /72, 24 retained /96, 8 historical /32.",
+      "limits": "Not on main; independent CAL/PROP/COG/EVOL acceptance and PROP/EVOL purpose decisions pending."
+    },
+    {
+      "id": "IMU-A5",
+      "repository": "OpenRGD/rgd-imu",
+      "commit": "b2577f81111fb07c56889515bb94f01defb1c8d0",
+      "pull_request": 6,
+      "state_at_review": "open_draft",
+      "evidence_kind": "owner_rehearsal",
+      "disposition": "accept_scoped",
+      "ci": {
+        "event": "pull_request",
+        "returned": 4,
+        "success": 4,
+        "example_run_id": 46243974693,
+        "tested_commit": "b2577f81111fb07c56889515bb94f01defb1c8d0"
+      },
+      "sources": [
+        "https://github.com/OpenRGD/rgd-reality-ingress/pull/23#issuecomment-7896338355",
+        "https://github.com/OpenRGD/rgd-reality-ingress/blob/53330fec13fea6e53dd5d15cf86e4a7d8d981bd7/docs/RI-IMU-COMPAT-02.md"
+      ],
+      "scope": "Historical owner-private synthetic a5 exporter rehearsal, exact tested head; public RI stored profile retained.",
+      "limits": "Only previously published receipt and CI metadata; no private source copied or fresh owner execution."
+    },
+    {
+      "id": "CONSOLE-24",
+      "repository": "OpenRGD/rgd-console",
+      "commit": "9fcdf9daf5f0275cf44f54db1b00ece74ea22eb6",
+      "pull_request": 24,
+      "state_at_review": "merged",
+      "evidence_kind": "source_regression",
+      "disposition": "accept_scoped",
+      "ci": {
+        "event": "pull_request",
+        "returned": 10,
+        "success": 10,
+        "example_run_id": 50814729336,
+        "tested_commit": "9fcdf9daf5f0275cf44f54db1b00ece74ea22eb6"
+      },
+      "sources": [
+        "https://github.com/OpenRGD/rgd-console/pull/24#issuecomment-7914262283",
+        "https://github.com/OpenRGD/rgd-reality-ingress/blob/53330fec13fea6e53dd5d15cf86e4a7d8d981bd7/docs/RI-CONS-01B-CROSS-OWNER-DOCUMENTATION.md"
+      ],
+      "scope": "Historical Console source consolidation, display and prior pinned owner probes only.",
+      "limits": "No actual source capture bracket, native encoder admission or operational RI transport."
+    },
+    {
+      "id": "CONSOLE-OBSERVED",
+      "repository": "OpenRGD/rgd-console",
+      "commit": "b2dcd5eaa0355b8bfc3696b02d09e6b1c734a581",
+      "pull_request": null,
+      "state_at_review": "observed_main",
+      "evidence_kind": "source_observation",
+      "disposition": "review_only",
+      "ci": null,
+      "sources": [
+        "https://github.com/OpenRGD/rgd-console/compare/3bf52597667787c6eaca660c0df6b99c1b8a9ca8...b2dcd5eaa0355b8bfc3696b02d09e6b1c734a581"
+      ],
+      "scope": "Current main 18 commits ahead of prior reviewed merge; physical observation schema/design/adapters/encoder diagnostics blobs unchanged.",
+      "limits": "No new cross-owner CI or adoption at this newer head."
+    },
+    {
+      "id": "PERIPH-4",
+      "repository": "OpenRGD/rgd-periph",
+      "commit": "f0ab5bb7edfb28c463879af02eeade53e5ba9baa",
+      "pull_request": 4,
+      "state_at_review": "open_draft",
+      "evidence_kind": "synthetic_conformance",
+      "disposition": "accept_scoped",
+      "ci": {
+        "event": "pull_request",
+        "returned": 2,
+        "success": 2,
+        "example_run_id": 46706062300,
+        "tested_commit": "f0ab5bb7edfb28c463879af02eeade53e5ba9baa"
+      },
+      "sources": [
+        "https://github.com/OpenRGD/rgd-periph/pull/4"
+      ],
+      "scope": "Stored-access revocation conformance with historical RI pin.",
+      "limits": "No actual current resource authority, live transport, or native joint producer."
+    },
+    {
+      "id": "VOICE-9",
+      "repository": "OpenRGD/rgd-voice",
+      "commit": "065ee67f2b1a80f0f1bad963ba9348c34d244aac",
+      "pull_request": 9,
+      "state_at_review": "open_draft",
+      "evidence_kind": "metadata_fixture",
+      "disposition": "accept_scoped",
+      "ci": {
+        "event": "pull_request",
+        "returned": 2,
+        "success": 2,
+        "example_run_id": 45682444005,
+        "tested_commit": "065ee67f2b1a80f0f1bad963ba9348c34d244aac"
+      },
+      "sources": [
+        "https://github.com/OpenRGD/rgd-voice/pull/9",
+        "https://github.com/OpenRGD/rgd-reality-ingress/pull/4#issuecomment-7171947147"
+      ],
+      "scope": "Opt-in closed-segment metadata callback, bounded queue; default disconnected.",
+      "limits": "No PCM, transcript-to-evidence binding, RI storage or installed PERIPH audio admission."
+    },
+    {
+      "id": "CAL-31",
+      "repository": "OpenRGD/rgd-calibration",
+      "commit": "863b840b9988523840ce7ac76beefdc3d4306dc2",
+      "pull_request": 31,
+      "state_at_review": "open_review",
+      "evidence_kind": "synthetic_conformance",
+      "disposition": "accept_scoped",
+      "ci": {
+        "event": "pull_request",
+        "returned": 9,
+        "success": 9,
+        "example_run_id": 47645930654,
+        "tested_commit": "863b840b9988523840ce7ac76beefdc3d4306dc2"
+      },
+      "sources": [
+        "https://github.com/OpenRGD/rgd-calibration/pull/31#issuecomment-7456944327",
+        "https://github.com/OpenRGD/rgd-calibration/pull/31#issuecomment-7971497008"
+      ],
+      "scope": "Negative native evidence exchange at previous RI pin; exact A04B.2.2 request pending.",
+      "limits": "Not positive calibration/native admission or independent #29 acceptance."
+    },
+    {
+      "id": "COG-21",
+      "repository": "OpenRGD/rgd-cognition",
+      "commit": "3e745b3c66698d55f0de0914ad6dfe314e90e4b3",
+      "pull_request": 21,
+      "state_at_review": "open_draft",
+      "evidence_kind": "synthetic_conformance",
+      "disposition": "accept_scoped",
+      "ci": {
+        "event": "pull_request",
+        "returned": 17,
+        "success": 17,
+        "example_run_id": 46292987919,
+        "tested_commit": "3e745b3c66698d55f0de0914ad6dfe314e90e4b3"
+      },
+      "sources": [
+        "https://github.com/OpenRGD/rgd-cognition/pull/21",
+        "https://github.com/OpenRGD/rgd-cognition/pull/21#issuecomment-7971498824"
+      ],
+      "scope": "Historical equality-only session/Work fixture; a5 and stored reference regressions retained.",
+      "limits": "UTC precision CHANGE; paired B.3B, actual Work and #29 adoption HOLD."
+    },
+    {
+      "id": "VISUAL-11",
+      "repository": "OpenRGD/rgd-visual-feedback",
+      "commit": "2bc1374a17739f607851c8a0197d98a9b78f81cb",
+      "pull_request": 11,
+      "state_at_review": "merged",
+      "evidence_kind": "contract_boundary",
+      "disposition": "accept_scoped",
+      "ci": {
+        "event": "pull_request",
+        "returned": 2,
+        "success": 2,
+        "example_run_id": 45674623445,
+        "tested_commit": "2bc1374a17739f607851c8a0197d98a9b78f81cb"
+      },
+      "sources": [
+        "https://github.com/OpenRGD/rgd-visual-feedback/pull/11#issuecomment-7225430056"
+      ],
+      "scope": "Distinct status/lifecycle projection; report is not RI observation or Core delivery evidence.",
+      "limits": "No physical optical proof or RI ingest."
+    },
+    {
+      "id": "PULSE-14",
+      "repository": "OpenRGD/rgd-pulse",
+      "commit": "c8ccbe9b23f2ab3ccb8aa3fb19f2b69fc21e775f",
+      "pull_request": 14,
+      "state_at_review": "merged",
+      "evidence_kind": "documentary_review",
+      "disposition": "review_only",
+      "ci": null,
+      "sources": [
+        "https://github.com/OpenRGD/rgd-pulse/pull/14"
+      ],
+      "scope": "0.4B compatibility documentary review; K3/K4 remain separate.",
+      "limits": "Owner build checks not evidence of RI adapter; no new USB protocol."
+    },
+    {
+      "id": "CHR-16",
+      "repository": "RobotChronograf/chronograf-research",
+      "commit": "39f9041cfd43830a091fd2ef4dfd0c20201505a6",
+      "pull_request": 16,
+      "state_at_review": "open_draft",
+      "evidence_kind": "independent_synthetic",
+      "disposition": "accept_scoped",
+      "ci": {
+        "event": "pull_request",
+        "returned": 8,
+        "success": 8,
+        "example_run_id": 50770468034,
+        "tested_commit": "39f9041cfd43830a091fd2ef4dfd0c20201505a6"
+      },
+      "sources": [
+        "https://github.com/OpenRGD/rgd-reality-ingress/pull/15#issuecomment-7907748340"
+      ],
+      "scope": "Independent exact #24 receiver-order ACCEPT; #22 CHANGE preserved.",
+      "limits": "Joint/operational and actual qualified capture HOLD; no private research copied."
+    },
+    {
+      "id": "CORE-R06-R07",
+      "repository": "OpenRGD/openrgd",
+      "commit": "f658019b4c2a31b56303629ac1ae46762e68553c",
+      "pull_request": null,
+      "state_at_review": "observed_main",
+      "evidence_kind": "documentary_review",
+      "disposition": "review_only",
+      "ci": null,
+      "sources": [
+        "https://github.com/OpenRGD/openrgd/blob/f658019b4c2a31b56303629ac1ae46762e68553c/docs/reconciliation/core-cons-01/README.md#r06",
+        "https://github.com/OpenRGD/openrgd/blob/f658019b4c2a31b56303629ac1ae46762e68553c/docs/reconciliation/core-cons-01/reality-ingress.md"
+      ],
+      "scope": "R06 design and negative comparisons; R07 historical authority HOLD; UTC fractional precision CHANGE.",
+      "limits": "No actual authority, qualified time, Work or canonical History inferred."
+    },
+    {
+      "id": "PROP-18",
+      "repository": "OpenRGD/rgd-proprioception",
+      "commit": "fb624121fcf84aa3c876955c895d7f3a37e22af8",
+      "pull_request": 18,
+      "state_at_review": "merged",
+      "evidence_kind": "synthetic_conformance",
+      "disposition": "accept_scoped",
+      "ci": {
+        "event": "pull_request",
+        "returned": 1,
+        "success": 1,
+        "example_run_id": 47661743790,
+        "tested_commit": "fb624121fcf84aa3c876955c895d7f3a37e22af8"
+      },
+      "sources": [
+        "https://github.com/OpenRGD/rgd-proprioception/pull/18#issuecomment-7459145750",
+        "https://github.com/OpenRGD/rgd-proprioception/pull/18#issuecomment-7971498026"
+      ],
+      "scope": "O01/O02 negative/source-only owner closure; actual diagnostic ref projection in RI preflight.",
+      "limits": "Dedicated purpose, native source/body binding and #29 independent acceptance HOLD."
+    },
+    {
+      "id": "EVOL-REVIEW",
+      "repository": "OpenRGD/openrgd",
+      "commit": "f658019b4c2a31b56303629ac1ae46762e68553c",
+      "pull_request": null,
+      "state_at_review": "observed_main",
+      "evidence_kind": "source_observation",
+      "disposition": "review_only",
+      "ci": null,
+      "sources": [
+        "https://github.com/OpenRGD/rgd-reality-ingress/pull/28#issuecomment-7967213578",
+        "https://github.com/OpenRGD/rgd-reality-ingress/pull/29#issuecomment-7968518203",
+        "https://github.com/OpenRGD/openrgd/pull/53#issuecomment-7971499568"
+      ],
+      "scope": "Actual prior owner EvidenceReview compared from RI #28/#29 CI; exact legacy A04 and sidecar crosslink, direct A04B refused.",
+      "limits": "Not an independent EVOL return; purpose/current canonical access/subject HOLD."
+    }
+  ],
+  "a04b_review": {
+    "candidate": "RI-A04B-29",
+    "independent_accepts": [],
+    "pending": [
+      "CAL",
+      "PROP",
+      "COG",
+      "EVOL"
+    ],
+    "purpose_holds": [
+      "proprioception",
+      "evolution"
+    ],
+    "source_merge_authorized": false
+  },
+  "limitations": [
+    "Snapshot records exact reviewed revisions, not installed software or a live registry.",
+    "Returned workflow counts are event-scoped connector observations, not a count of all owner tests; no new remote test execution.",
+    "Perception returned 404 to current connector; existence in other access contexts is unverified.",
+    "Historical registry v0.1 and CAL supplement preserved unchanged; no repin."
+  ]
+}

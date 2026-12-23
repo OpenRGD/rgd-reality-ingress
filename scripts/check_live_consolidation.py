@@ -15,6 +15,18 @@ DOC_UNION = "f3033531282d69f7c64548218e414d2946b4dc3e"
 DOC_UNION_TREE = "89b8b9f697d53ddef75d577c9c1838fd891bbd3b"
 DOC_ORIGINAL = b"docs/RI-PROP-CAL-01-NATIVE-EVIDENCE-BOUNDARY.md"
 DOC_ORIGINAL_ENTRY = b"100644 blob 6b15582492a180e76bc45a9de5a87625cce00f57"
+A01B_BASE = "53330fec13fea6e53dd5d15cf86e4a7d8d981bd7"
+A01B_BASE_TREE = "53021ca1f48b94b66e9c9a7a12c12e9577c323f1"
+A01B_MODIFIED = {b"README.md", b"docs/BOUNDARIES.md",
+                 b"docs/compatibility/README.md", b"docs/handoffs/README.md",
+                 b"scripts/check_integration_stack.py",
+                 b"scripts/check_live_consolidation.py",
+                 b"tests_live_consolidation/test_stored_live_integration.py"}
+A01B_ADDITIONS = {b"docs/compatibility/registry.snapshot-2026-12-23.json",
+                  b"docs/compatibility/registry.v0.2.schema.json",
+                  b"scripts/check_compat_registry_v02.py",
+                  b"tests_registry/test_compat_registry_v02.py",
+                  b".github/workflows/ri-a01b-registry-identity.yml"}
 DOC_MODIFIED = {b"scripts/check_live_consolidation.py",
                 b"tests_live_consolidation/test_stored_live_integration.py"}
 DOC_ADDITIONS = {b"docs/RI-CONS-01B-CROSS-OWNER-DOCUMENTATION.md",
@@ -143,8 +155,21 @@ def verify_documentation_scope(expected, current):
     require(len(current) == 134, "unexpected documentation-stage inventory")
 
 
+def verify_a01b_scope(expected, current):
+    """Only documentation and review tooling may change in this successor."""
+    require(len(expected) == 134, "unexpected A01B baseline inventory")
+    require(set(expected) <= set(current), "unexpected A01B deletion")
+    require(set(current) - set(expected) == A01B_ADDITIONS,
+            "unexpected A01B additions")
+    require({p for p in expected if current[p] != expected[p]} == A01B_MODIFIED,
+            "unexpected A01B modifications")
+    require(all(current[p].startswith(b"100644 blob ")
+                for p in A01B_MODIFIED | A01B_ADDITIONS), "A01B mode mismatch")
+    require(len(current) == 139, "unexpected A01B candidate inventory")
+
+
 def check():
-    for ref in (STORED, LIVE, UNION, DOC_MAIN, DOC_HISTORICAL, DOC_UNION):
+    for ref in (STORED, LIVE, UNION, DOC_MAIN, DOC_HISTORICAL, DOC_UNION, A01B_BASE):
         git("merge-base", "--is-ancestor", ref, "HEAD")
     previous = COMMON
     for number, ref in LIVE_STACK:
@@ -156,12 +181,17 @@ def check():
             "live historical commit count mismatch")
     # Historical CONS-01C is still checked on its exact merged tree. The
     # documentary successor has a separate, strictly bounded scope.
-    verify_documentation_scope(frozen_document_union(), tree("HEAD"))
+    require(git("rev-parse", A01B_BASE + "^{tree}").decode().strip() == A01B_BASE_TREE,
+            "frozen A01B base tree mismatch")
+    baseline = tree(A01B_BASE)
+    verify_documentation_scope(frozen_document_union(), baseline)
+    verify_a01b_scope(baseline, tree("HEAD"))
     # Track content and mode drift in the checkout, not untracked local data.
     git("diff", "--exit-code", "HEAD", "--")
     print("PASS historical CONS-01C scope: 127-blob union and 131-blob main")
     print("PASS CONS-01B: 132-blob documentary union, 130 unchanged, two review modifications, two additions")
     print("PASS original #21 document and all runtime/schema bytes preserved")
+    print("PASS A01B: 134 prior blobs, 127 unchanged, seven document/review changes, five additions")
     print("PASS accepted #24 source/tests and all stored implementations preserved")
     print("Scope: source candidate only. No operational or physical acceptance.")
 
@@ -170,4 +200,4 @@ if __name__ == "__main__":
     try:
         check()
     except ScopeError as error:
-        raise SystemExit("RI-CONS-01B HOLD: " + str(error))
+        raise SystemExit("RI-A01B HOLD: " + str(error))

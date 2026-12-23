@@ -172,14 +172,14 @@ class IntegratedScopeTests(unittest.TestCase):
 class DocumentaryScopeTests(unittest.TestCase):
     def test_exact_documentary_union_and_scope(self):
         expected = guard.frozen_document_union()
-        current = guard.tree("HEAD")
+        current = guard.tree(guard.A01B_BASE)
         guard.verify_documentation_scope(expected, current)
         self.assertEqual((len(expected), len(current)), (132, 134))
         self.assertEqual(current[guard.DOC_ORIGINAL], guard.DOC_ORIGINAL_ENTRY)
 
     def test_documentary_scope_refuses_source_history_and_review_drift(self):
         expected = guard.frozen_document_union()
-        current = guard.tree("HEAD")
+        current = guard.tree(guard.A01B_BASE)
         guard.verify_documentation_scope(expected, current)
         source = b"src/reality_ingress/live_continuity.py"
         stored = b"src/reality_ingress/bounded_intake.py"

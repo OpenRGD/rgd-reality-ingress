@@ -7,6 +7,7 @@ approval, installation, authorization, or hardware readiness.
 from pathlib import Path
 import json
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = ROOT / "docs/integration/stack-review-2026-11-28.json"
@@ -20,6 +21,7 @@ COMPAT_BLOBS = {
     "tests_integration_owner/test_private_producer.py": "3d715100bc0a7002b903f9139b2786623c0f8101",
 }
 COMPAT_GUARD = "scripts/check_integration_stack.py"
+A01B_PARENT = "53330fec13fea6e53dd5d15cf86e4a7d8d981bd7"
 EXPECTED = (4, 7, 8, 9, 10, 11, 12, 13)
 SCHEMA = "contracts/consumer-observation-ref.v0.1-candidate.schema.json"
 SCHEMA_BLOB = "3d92e074e71593bf6db0a735394c628ea131668d"
@@ -57,7 +59,10 @@ def check():
             before, after = tree(step["base"]), tree(step["head"])
             require(all(after.get(p) == meta for p, meta in before.items()),
                     "historical stack step changed existing files")
-    before, after = tree(TOP), tree("HEAD")
+    # Preserve the exact historic accepted scope. The dated documentary
+    # successor has its own strict delta check; do not broaden COMPAT_BLOBS.
+    git("merge-base", "--is-ancestor", A01B_PARENT, "HEAD")
+    before, after = tree(TOP), tree(A01B_PARENT)
     git("merge-base", "--is-ancestor", COMPAT_PARENT, "HEAD")
     original_parent = tree(COMPAT_PARENT)
     changed = {p.decode("utf-8") for p, meta in original_parent.items()
@@ -79,6 +84,8 @@ def check():
     require(len(data["reviewed_stack_ci"]) == 8 and
             all(c["head"] == TOP and c["conclusion"] == "success"
                 for c in data["reviewed_stack_ci"]), "recorded CI head mismatch")
+    subprocess.run([sys.executable, str(ROOT / "scripts/check_live_consolidation.py")],
+                   check=True)
     return {"status":"REVIEWED_EXPLICIT_COMPAT_SUCCESSOR","stack_steps":len(stack),
             "preserved_parent_files":len(original_parent)-len(changed),
             "reviewed_changed_paths":len(changed), "remote_ci_verified_by_checker":False,

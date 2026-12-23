@@ -1,0 +1,479 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:openrgd:reality-ingress:compatibility-registry:v0.2-candidate",
+  "title": "Dated engineering compatibility inventory; never runtime authority",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "registry_version",
+    "snapshot_date",
+    "normative",
+    "runtime_authority",
+    "physical_commissioning",
+    "remote_ci_reexecuted",
+    "baseline",
+    "principles",
+    "historical_routes",
+    "supplemental_routes",
+    "checkpoints",
+    "a04b_review",
+    "limitations"
+  ],
+  "properties": {
+    "registry_version": {
+      "const": "ri.compatibility-registry.v0.2-candidate"
+    },
+    "snapshot_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "normative": {
+      "const": false
+    },
+    "runtime_authority": {
+      "const": false
+    },
+    "physical_commissioning": {
+      "const": false
+    },
+    "remote_ci_reexecuted": {
+      "const": false
+    },
+    "baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "commit",
+        "tree",
+        "tracked_blobs",
+        "package_version",
+        "frozen_files"
+      ],
+      "properties": {
+        "repository": {
+          "const": "OpenRGD/rgd-reality-ingress"
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "tree": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "tracked_blobs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000
+        },
+        "package_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "frozen_files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "git_blob_sha1",
+              "mode"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "git_blob_sha1": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
+              "mode": {
+                "enum": [
+                  "100644",
+                  "100755"
+                ]
+              }
+            }
+          },
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true
+        }
+      }
+    },
+    "principles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conditional_determinism",
+        "physical_truth_guaranteed",
+        "operational_determinism_proven",
+        "independent_authority_required",
+        "explicit_uncertainty"
+      ],
+      "properties": {
+        "conditional_determinism": {
+          "const": true
+        },
+        "physical_truth_guaranteed": {
+          "const": false
+        },
+        "operational_determinism_proven": {
+          "const": false
+        },
+        "independent_authority_required": {
+          "const": true
+        },
+        "explicit_uncertainty": {
+          "const": true
+        }
+      }
+    },
+    "historical_routes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "status",
+          "checkpoints",
+          "open_gates",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^RI-(H(?:0[1-9]|10)|X0[12])$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "status": {
+            "enum": [
+              "awaiting_return",
+              "blocked_repository_unavailable",
+              "scoped_candidate",
+              "review_only"
+            ]
+          },
+          "checkpoints": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z0-9][A-Z0-9-]{1,63}$"
+            },
+            "minItems": 0,
+            "maxItems": 20,
+            "uniqueItems": true
+          },
+          "open_gates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z0-9_]{2,64}$"
+            },
+            "minItems": 1,
+            "maxItems": 20,
+            "uniqueItems": true
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/.+$",
+            "maxLength": 1000
+          }
+        }
+      },
+      "minItems": 10,
+      "maxItems": 10,
+      "uniqueItems": true
+    },
+    "supplemental_routes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "status",
+          "checkpoints",
+          "open_gates",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^RI-(H(?:0[1-9]|10)|X0[12])$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "status": {
+            "enum": [
+              "awaiting_return",
+              "blocked_repository_unavailable",
+              "scoped_candidate",
+              "review_only"
+            ]
+          },
+          "checkpoints": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z0-9][A-Z0-9-]{1,63}$"
+            },
+            "minItems": 0,
+            "maxItems": 20,
+            "uniqueItems": true
+          },
+          "open_gates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z0-9_]{2,64}$"
+            },
+            "minItems": 1,
+            "maxItems": 20,
+            "uniqueItems": true
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/.+$",
+            "maxLength": 1000
+          }
+        }
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "uniqueItems": true
+    },
+    "checkpoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "repository",
+          "commit",
+          "pull_request",
+          "state_at_review",
+          "evidence_kind",
+          "disposition",
+          "ci",
+          "sources",
+          "scope",
+          "limits"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9-]{1,63}$"
+          },
+          "repository": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+            "maxLength": 160
+          },
+          "commit": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "pull_request": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            ]
+          },
+          "state_at_review": {
+            "enum": [
+              "merged_main",
+              "merged",
+              "closed_consolidated",
+              "open_draft",
+              "open_review",
+              "observed_main"
+            ]
+          },
+          "evidence_kind": {
+            "enum": [
+              "source_regression",
+              "synthetic_conformance",
+              "ri_led_preflight",
+              "owner_rehearsal",
+              "source_observation",
+              "metadata_fixture",
+              "contract_boundary",
+              "documentary_review",
+              "independent_synthetic"
+            ]
+          },
+          "disposition": {
+            "enum": [
+              "source_pass",
+              "accept_scoped",
+              "change",
+              "review_only"
+            ]
+          },
+          "ci": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "event",
+                  "returned",
+                  "success",
+                  "example_run_id",
+                  "tested_commit"
+                ],
+                "properties": {
+                  "event": {
+                    "enum": [
+                      "pull_request",
+                      "push"
+                    ]
+                  },
+                  "returned": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
+                  },
+                  "success": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "example_run_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "tested_commit": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}$"
+                  }
+                }
+              }
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/.+$",
+              "maxLength": 1000
+            },
+            "minItems": 1,
+            "maxItems": 12,
+            "uniqueItems": true
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          },
+          "limits": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 100,
+      "uniqueItems": true
+    },
+    "a04b_review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "candidate",
+        "independent_accepts",
+        "pending",
+        "purpose_holds",
+        "source_merge_authorized"
+      ],
+      "properties": {
+        "candidate": {
+          "const": "RI-A04B-29"
+        },
+        "independent_accepts": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "CAL",
+              "PROP",
+              "COG",
+              "EVOL"
+            ]
+          },
+          "minItems": 0,
+          "maxItems": 4,
+          "uniqueItems": true
+        },
+        "pending": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "CAL",
+              "PROP",
+              "COG",
+              "EVOL"
+            ]
+          },
+          "minItems": 0,
+          "maxItems": 4,
+          "uniqueItems": true
+        },
+        "purpose_holds": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "proprioception",
+              "evolution"
+            ]
+          },
+          "minItems": 0,
+          "maxItems": 2,
+          "uniqueItems": true
+        },
+        "source_merge_authorized": {
+          "const": false
+        }
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1200
+      },
+      "minItems": 1,
+      "maxItems": 20,
+      "uniqueItems": true
+    }
+  }
+}

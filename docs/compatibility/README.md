@@ -1,4 +1,69 @@
-# RI-A01 — Compatibility Registry v0.1
+# Compatibility Registry — dated engineering snapshots
+
+**RI-A01B · 23 December 2026 · not a runtime registry or normative contract.**
+
+## Current review snapshot
+
+[registry.snapshot-2026-12-23.json](registry.snapshot-2026-12-23.json) uses the new
+[v0.2 engineering schema](registry.v0.2.schema.json). It records a fixed
+review date, the exact source baseline and local artifact pins, historical
+test and owner-review checkpoints, and open gates. It does not update
+runtime consumer pins or authorize installation, acquisition or use.
+
+- Consolidated main at `53330fec13fea6e53dd5d15cf86e4a7d8d981bd7`;
+  exact tree `53021ca1f48b94b66e9c9a7a12c12e9577c323f1`, 134 tracked blobs.
+- 34 exact local pins covering source, contracts, package metadata and
+  the two earlier registry snapshots plus their original schema.
+- Ten original handoff routes, eight with recorded returns/review evidence
+  (not eight operationally accepted modules). Camera and Perception remain
+  pending/unavailable. Two supplementary routes PROP and EVOL are separate
+  and do not inflate the original denominator.
+- 19 exact checkpoints distinguish source regression, synthetic conformance,
+  independent synthetic revalidation, RI-led preflight, owner-private
+  historical rehearsal, metadata fixture, contract boundary, documentary
+  review and newly observed source without test promotion.
+- A04B corrected candidate #29 is still draft. Independent CAL/PROP/COG/EVOL
+  acceptance is 0/4 in inspected threads. Dedicated PROP/EVOL purposes HOLD.
+  The v0.2 registry version does not imply the A04B view is merged or that
+  package version 0.4.0 changed.
+
+The checkpoint CI counts refer to the returned event-scoped workflow list
+for the exact tested commit, not all workflow events, independent cases or
+a new execution. Documentary reviews and newly observed source deliberately
+have no CI promotion. Historical CHANGE verdicts #22 and #27/#28 remain
+visible even where their original CI passed. Chronograf ACCEPT is limited
+to synthetic #24. RI preflight is not an independent owner return.
+
+Console's observed main `b2dcd5eaa0355b8bfc3696b02d09e6b1c734a581`
+is 18 commits ahead of the previously reviewed merge
+`3bf52597667787c6eaca660c0df6b99c1b8a9ca8`. The actual four reviewed
+files below remain byte-identical; this does not establish a fresh owner
+integration at the newer head.
+
+| File | Git blob |
+| --- | --- |
+| contracts/console/v1/physical-observation.v0.1-candidate.schema.json | 85f451e83999db3e8bed52d565863357cb7791d5 |
+| docs/PHYSICAL-OBSERVATION-CONTRACT.md | cc27d03b6f4be4320a0f4836e36487f314409e1a |
+| services/api/src/adapters.rs | d2c630be76f328df329d920a2ca5d950f9ad8b62 |
+| apps/web/src/lib/body-encoder-diagnostics.ts | 6e5ba390af3b0c3af73284bcc63b39f99b795c66 |
+
+Offline validation, from a full-history checkout in a development environment:
+
+```sh
+python -m pip install jsonschema==4.23.0
+python scripts/check_compat_registry_v02.py
+python -m unittest discover -s tests_registry -v
+```
+
+The successor reuses the original registry validator and verifies both
+historical manifests; it compares the new local pin inventory to the exact
+consolidated Git tree. Offline validation cannot attest remote source
+identity, owner approval, installed configuration or actual time/authority.
+Future snapshots append dated facts, retain old evidence, and require
+explicit review of changed pins; do not overwrite this review as a live
+status dashboard.
+
+## Historical RI-A01 description (25 November 2026)
 
 **Candidate engineering inventory; snapshot 2026-11-25. Not a canonical contract or an authorization service.**
 
