@@ -1,0 +1,65 @@
+name: RI A01B dated registry and architectural identity
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "README.md"
+      - "docs/BOUNDARIES.md"
+      - "docs/handoffs/README.md"
+      - "docs/compatibility/**"
+      - "scripts/check_compat_registry_v02.py"
+      - "tests_registry/**"
+      - ".github/workflows/ri-a01b-registry-identity.yml"
+  push:
+    branches: [main]
+    paths:
+      - "README.md"
+      - "docs/BOUNDARIES.md"
+      - "docs/handoffs/README.md"
+      - "docs/compatibility/**"
+      - "scripts/check_compat_registry_v02.py"
+      - "tests_registry/**"
+      - ".github/workflows/ri-a01b-registry-identity.yml"
+permissions:
+  contents: read
+jobs:
+  registry-identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Replay original accepted integration and documentary guards
+        shell: bash
+        run: |
+          set -euo pipefail
+          old="$(mktemp -d)"
+          trap 'git worktree remove --force "$old"' EXIT
+          git worktree add --detach "$old" 53330fec13fea6e53dd5d15cf86e4a7d8d981bd7
+          (cd "$old" && python -B scripts/check_integration_stack.py && python -B -O scripts/check_integration_stack.py && python -B scripts/check_live_consolidation.py && python -B -O scripts/check_live_consolidation.py)
+          git worktree remove "$old"
+          trap - EXIT
+      - name: Exact current documentary delta and historical ancestry
+        run: |
+          python -B scripts/check_live_consolidation.py
+          python -B -O scripts/check_live_consolidation.py
+          python -B scripts/check_integration_stack.py
+      - name: Install existing development-only validator
+        run: python -m pip install jsonschema==4.23.0
+      - name: Validate old and new exact registry inventories
+        run: |
+          python -B scripts/check_compat_registry_v02.py
+          python -B -O scripts/check_compat_registry_v02.py
+          python -B -m unittest discover -s tests_registry -p test_compat_registry_v02.py -v
+          python -B -O -m unittest discover -s tests_registry -p test_compat_registry_v02.py -v
+      - name: Final exact scope
+        run: python -B scripts/check_live_consolidation.py
