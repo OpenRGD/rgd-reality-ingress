@@ -1,0 +1,48 @@
+name: RI-RESEARCH-02A frozen baseline characterization
+on:
+  pull_request:
+    paths:
+      - "research/ri-research-02a/**"
+      - ".github/workflows/ri-research-02a.yml"
+permissions:
+  contents: read
+jobs:
+  characterize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify validation-only delta and frozen baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code 4f46a27d2ddb55a24a41a5bc8728d753e1de33aa HEAD -- src contracts pyproject.toml tests_intake
+          git worktree add --detach "$RUNNER_TEMP/ri-frozen" 4f46a27d2ddb55a24a41a5bc8728d753e1de33aa
+          test "$(git -C "$RUNNER_TEMP/ri-frozen" rev-parse HEAD)" = 4f46a27d2ddb55a24a41a5bc8728d753e1de33aa
+          test "$(git -C "$RUNNER_TEMP/ri-frozen" hash-object src/reality_ingress/bounded_intake.py)" = 250819ed97d51e2cb1c343d38b43d10c2a2abd55
+          test "$(git -C "$RUNNER_TEMP/ri-frozen" hash-object src/reality_ingress/evidence.py)" = b8d91cb52c8aadbedd23b2380d8d10e127eda7ce
+          test "$(git -C "$RUNNER_TEMP/ri-frozen" hash-object src/reality_ingress/generic.py)" = ce37925610314302b6332cff5dd342dc6ac36df0
+          test "$(git -C "$RUNNER_TEMP/ri-frozen" hash-object src/reality_ingress/integrity_inspection.py)" = 56180c92e05809378ef0e5618a7a41ae9dd8aa4a
+          test "$(git -C "$RUNNER_TEMP/ri-frozen" hash-object tests_intake/test_bounded_intake.py)" = e189d88753d43b5e3860e2e0fdd0b794bdeaa892
+      - name: Run independent expected-counterexample probes
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$RUNNER_TEMP/ri-frozen/src:$RUNNER_TEMP/ri-frozen/tests_intake"
+          python --version
+          node --version
+          python -B research/ri-research-02a/probe.py
+          python -B -O research/ri-research-02a/probe.py
