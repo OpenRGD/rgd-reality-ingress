@@ -1,7 +1,7 @@
 """RI-A03: explicitly requested, bounded offline IMU spool intake.
 
 Linux local private directories, quiescent legacy EvidenceStore, no hardware,
-network, auth service, media ingestion, history, automatic retries or cleanup.
+network, auth service, media ingestion, history or automatic retries.
 No changes to v0.4 record IDs, encoding, or existing CLI.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from uuid import UUID
 
 from .consumer_ref import unverified_ref_from_envelope
 from .evidence import EvidenceStore, IntegrityError
-from .generic import canonical_json, envelope_from_sample, record_sample, validate_sample
+from .generic import canonical_json, envelope_from_sample, validate_sample
 from .interop_numeric import require_u64, NumericDomainError
 from .session_binding import BindingError, SuppliedEvidence, _decode, resolve_session
 
@@ -168,7 +168,7 @@ def _fingerprint(info):
             info.st_ctime_ns, info.st_mode, info.st_uid, info.st_nlink)
 
 
-def _read_private_file(dir_fd, name, limit, *, missing_ok=False):
+def _read_private_file(dir_fd, name, limit, *, missing_ok=False, expected_links=1):
     try:
         listed = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
         _require(stat.S_ISREG(listed.st_mode), "PRIVATE_REGULAR_FILE_REQUIRED")
@@ -180,7 +180,7 @@ def _read_private_file(dir_fd, name, limit, *, missing_ok=False):
     try:
         before = os.fstat(fd)
         _require(stat.S_ISREG(before.st_mode) and before.st_uid == os.getuid()
-                 and stat.S_IMODE(before.st_mode) == 0o600 and before.st_nlink == 1,
+                 and stat.S_IMODE(before.st_mode) == 0o600 and before.st_nlink == expected_links,
                  "PRIVATE_REGULAR_FILE_REQUIRED")
         _require(_fingerprint(listed) == _fingerprint(before), "FILE_CHANGED_DURING_READ")
         _require(before.st_size <= limit, "FILE_BYTE_LIMIT")
@@ -388,19 +388,87 @@ def preview_spool(directory, scope: SourceScope, completion_report: dict,
         return IntakeReport("REJECTED", "SPOOL_UNAVAILABLE_OR_INVALID")
 
 
+# R001: only A03 owns this namespace. Legacy writers must be quiescent.
+# No change to generic/legacy publication or to the evidence format.
+_MAX_LEGACY_ALIAS_ENTRIES = 4096
+_STAGE_PREFIX = ".incoming-ri-a03-"
+_LEGACY_STAGE = re.compile(r"\.incoming-[a-z0-9_]{8}")
+
+
+def _stat_optional(fd, name):
+    try:
+        return os.stat(name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+
+
+def _private(info, links):
+    _require(info is not None and stat.S_ISREG(info.st_mode)
+             and info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o600
+             and info.st_nlink == links, "PRIVATE_REGULAR_FILE_REQUIRED")
+
+
+def _legacy_alias(fd, name, info):
+    """Only recognize a surviving old mkstemp name sharing the final inode."""
+    candidates = []
+    with os.scandir(fd) as entries:
+        for index, entry in enumerate(entries, 1):
+            _require(index <= _MAX_LEGACY_ALIAS_ENTRIES, "RECOVERY_SCAN_LIMIT")
+            if entry.name != name and _LEGACY_STAGE.fullmatch(entry.name):
+                other = entry.stat(follow_symlinks=False)
+                if (other.st_dev, other.st_ino) == (info.st_dev, info.st_ino):
+                    candidates.append(entry.name)
+    _require(len(candidates) == 1, "PRIVATE_REGULAR_FILE_REQUIRED")
+    return candidates[0]
+
+
+def _publication_state(fd, name, expected):
+    """Read-only classification under the existing exclusive A03 store lock.
+
+    The final target must always match the independently prepared bytes.
+    A named A03 stage alone may be a prefix from a failed write; no unknown
+    legacy stage without a final inode is attributable to this record.
+    """
+    target = _stat_optional(fd, name)
+    stage_name = _STAGE_PREFIX + name
+    stage = _stat_optional(fd, stage_name)
+    if target is not None:
+        _require(target.st_nlink in (1, 2), "PRIVATE_REGULAR_FILE_REQUIRED")
+        _private(target, target.st_nlink)
+        if target.st_nlink == 2:
+            if stage is None:
+                stage_name = _legacy_alias(fd, name, target)
+                stage = _stat_optional(fd, stage_name)
+            _private(stage, 2)
+            _require(_fingerprint(target) == _fingerprint(stage),
+                     "RECOVERY_ALIAS_MISMATCH")
+        else:
+            _require(stage is None, "RECOVERY_STAGE_CONFLICT")
+        actual = _read_private_file(fd, name, len(expected),
+                                    expected_links=target.st_nlink)
+        _require(actual == expected, "EXISTING_CONTENT_CONFLICT")
+    elif stage is not None:
+        _private(stage, 1)
+        prefix = _read_private_file(fd, stage_name, len(expected))
+        _require(expected.startswith(prefix), "RECOVERY_STAGE_CONTENT_MISMATCH")
+    _require(_stat_optional(fd, name) is None if target is None else
+             _fingerprint(os.stat(name, dir_fd=fd, follow_symlinks=False)) ==
+             _fingerprint(target), "FILE_CHANGED_DURING_READ")
+    _require(_stat_optional(fd, stage_name) is None if stage is None else
+             _fingerprint(os.stat(stage_name, dir_fd=fd, follow_symlinks=False)) ==
+             _fingerprint(stage), "FILE_CHANGED_DURING_READ")
+    return (None if target is None else _fingerprint(target),
+            stage_name if stage is not None else None,
+            None if stage is None else _fingerprint(stage))
+
+
 def _existing(path: Path, expected: bytes):
-    # All path components are derived from the trusted store and digests, never
-    # caller-controlled payload_ref. The operator must quiesce legacy writers.
     try:
         fd = _owner_dir(path.parent)
     except FileNotFoundError:
         return False
     try:
-        data = _read_private_file(fd, path.name, len(expected), missing_ok=True)
-        if data is None:
-            return False
-        _require(data == expected, "EXISTING_CONTENT_CONFLICT")
-        return True
+        return _publication_state(fd, path.name, expected)[0] is not None
     finally:
         os.close(fd)
 
@@ -421,15 +489,107 @@ def _preflight_store(store, records):
         _require(not envelope or payload, "EXISTING_OBSERVATION_MISSING_PAYLOAD")
 
 
+def _sync_exact(fd, name, expected, links):
+    """Sync the checked inode, with named identity/bytes rechecked."""
+    handle = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=fd)
+    try:
+        info = os.fstat(handle)
+        _private(info, links)
+        _require(_fingerprint(info) == _fingerprint(os.stat(
+            name, dir_fd=fd, follow_symlinks=False)), "FILE_CHANGED_DURING_READ")
+        _require(_read_private_file(fd, name, len(expected), expected_links=links)
+                 == expected, "EXISTING_CONTENT_CONFLICT")
+        os.fsync(handle)
+        _require(_fingerprint(info) == _fingerprint(os.fstat(handle)) ==
+                 _fingerprint(os.stat(name, dir_fd=fd, follow_symlinks=False)),
+                 "FILE_CHANGED_DURING_READ")
+    finally:
+        os.close(handle)
+
+
+def _publish_prepared(path, expected):
+    """Create-only, recoverable A03 publication; caller holds A03 lock.
+
+    No final target is removed or overwritten. A failed stage is retained
+    for the next explicit, hash-bound retry. No global repair or GC.
+    """
+    fd = _owner_dir(path.parent)
+    try:
+        name = path.name
+        target, stage, stage_info = _publication_state(fd, name, expected)
+        if stage is not None:
+            if target is not None:
+                _sync_exact(fd, name, expected, 2)
+            _require(_publication_state(fd, name, expected) == (target, stage, stage_info),
+                     "RECOVERY_STATE_CHANGED")
+            os.unlink(stage, dir_fd=fd)
+            os.fsync(fd)
+        if target is not None:
+            _sync_exact(fd, name, expected, 1)
+            os.fsync(fd)
+            return False
+
+        stage = _STAGE_PREFIX + name
+        handle = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         0o600, dir_fd=fd)
+        try:
+            _private(os.fstat(handle), 1)
+            offset = 0
+            while offset < len(expected):
+                count = os.write(handle, expected[offset:])
+                _require(type(count) is int and 0 < count <= len(expected)-offset,
+                         "INVALID_WRITE_PROGRESS")
+                offset += count
+            os.fsync(handle)
+            info = os.fstat(handle)
+            _require(_fingerprint(info) == _fingerprint(os.stat(
+                stage, dir_fd=fd, follow_symlinks=False)), "RECOVERY_STATE_CHANGED")
+            _require(_read_private_file(fd, stage, len(expected)) == expected,
+                     "STAGE_READBACK_MISMATCH")
+            os.link(stage, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+            os.fsync(fd)
+            linked, alias, _ = _publication_state(fd, name, expected)
+            _require(linked is not None and alias == stage and
+                     (os.fstat(handle).st_dev, os.fstat(handle).st_ino) ==
+                     (info.st_dev, info.st_ino), "RECOVERY_ALIAS_MISMATCH")
+            os.unlink(stage, dir_fd=fd)
+            os.fsync(fd)
+        finally:
+            os.close(handle)
+        _sync_exact(fd, name, expected, 1)
+        return True
+    finally:
+        os.close(fd)
+
+
+def _commit_prepared(store, record):
+    """Publish the exact preflight payload and envelope; no reserialization."""
+    parent = _owner_dir(store.payloads)
+    try:
+        try:
+            os.mkdir(record.digest[:2], 0o700, dir_fd=parent)
+        except FileExistsError:
+            pass
+        # Also sync an existing bucket: a prior attempt may have exited
+        # immediately after mkdir, before the parent sync.
+        os.fsync(parent)
+    finally:
+        os.close(parent)
+    _publish_prepared(store.payloads / record.digest[:2] / (record.digest + ".bin"),
+                      record.payload)
+    return _publish_prepared(store.observations / (record.observation_id + ".json"),
+                             record.envelope)
+
+
 def apply_spool(store: EvidenceStore, directory, scope: SourceScope, completion_report: dict,
                 *, expected_spool_sha256: str, limits: IntakeLimits = IntakeLimits()) -> IntakeReport:
     """Explicit offline commit. Revalidate spool and compare prior preview hash.
 
-    Per-record legacy atomic creation, NOT an atomic batch or power-loss
-    transaction. A failure can leave an orphan payload or uncertain final
-    record. Retry explicitly with identical bytes after inspection; no delete,
-    auto-repair or automatic retry. The directory lock coordinates ONLY A03
-    clients; other writers must be stopped by the operator.
+    Per-record create-only publication, NOT an atomic batch or power-loss
+    transaction. Exact-spool retry may remove only a verified linked stage or
+    an exact target-named A03 stage containing a valid prefix. Never delete a
+    final observation/payload or an unattributed legacy stage. The directory
+    lock coordinates ONLY A03 clients; other writers must be quiescent.
     """
     from dataclasses import replace
     try:
@@ -460,10 +620,8 @@ def apply_spool(store: EvidenceStore, directory, scope: SourceScope, completion_
         created = existing = 0
         for record in records:
             try:
-                env, is_new = record_sample(store, json.loads(record.payload))
-                _require(env["observation_id_str"] == record.observation_id and
-                         (json.dumps(env, sort_keys=True, indent=2, allow_nan=False).encode("utf-8")
-                          + b"\n") == record.envelope, "COMMITTED_ENVELOPE_MISMATCH")
+                os.fsync(root_fd)
+                is_new = _commit_prepared(store, record)
             except (OSError, ValueError, IntegrityError, TypeError, KeyError, RuntimeError):
                 return replace(result, status="PARTIAL_OR_UNCERTAIN",
                                reason="RECORD_WRITE_NOT_CONFIRMED",

@@ -97,7 +97,7 @@ class DatedRegistryTests(unittest.TestCase):
             v02.verify_local(changed)
 
     def test_documentary_delta_and_runtime_drift_refusal(self):
-        baseline, current = guard.tree(guard.A01B_BASE), guard.tree("HEAD")
+        baseline, current = guard.tree(guard.A01B_BASE), guard.tree(guard.REMEDIATION_BASE)
         guard.verify_a01b_scope(baseline, current)
         for path in (b"src/reality_ingress/evidence_access.py",
                      b"docs/compatibility/registry.v0.1.json",
@@ -108,6 +108,18 @@ class DatedRegistryTests(unittest.TestCase):
                 changed[path] = b"100644 blob " + b"0"*40
                 with self.assertRaises(guard.ScopeError):
                     guard.verify_a01b_scope(baseline, changed)
+
+    def test_explicit_remediation_scope_refuses_unrelated_or_unpinned_drift(self):
+        before, current = guard.tree(guard.REMEDIATION_BASE), guard.tree("HEAD")
+        guard.verify_remediation_scope(before, current)
+        for path in (guard.REMEDIATION_APP, b"src/reality_ingress/evidence.py",
+                     b"docs/compatibility/registry.snapshot-2026-12-23.json",
+                     b"unexpected-file"):
+            with self.subTest(path=path):
+                changed = dict(current)
+                changed[path] = b"100644 blob " + b"0"*40
+                with self.assertRaises(guard.ScopeError):
+                    guard.verify_remediation_scope(before, changed)
 
 
 if __name__ == "__main__":

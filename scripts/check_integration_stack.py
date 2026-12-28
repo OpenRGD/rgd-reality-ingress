@@ -70,8 +70,16 @@ def check():
     require(changed == set(COMPAT_BLOBS) | {COMPAT_GUARD},
             "unexpected changes beyond explicit RI-IMU-COMPAT-02 successor scope")
     for path, sha in COMPAT_BLOBS.items():
-        require(git("hash-object", path).decode().strip() == sha,
-                "reviewed successor blob mismatch")
+        if path == "src/reality_ingress/bounded_intake.py":
+            # The historical a5 blob is checked on its original tree below;
+            # the explicit remediation guard checks the successor and worktree.
+            require(git("rev-parse", A01B_PARENT + ":" + path).decode().strip() == sha,
+                    "historical a5 blob mismatch")
+            require(git("hash-object", path).decode().strip() == "b994018d7e5252338e13a5d16a57c7d230304207",
+                    "remediation a5 successor blob mismatch")
+        else:
+            require(git("hash-object", path).decode().strip() == sha,
+                    "reviewed successor blob mismatch")
         require(after.get(path.encode()) == b"100644 blob " + sha.encode(),
                 "reviewed successor tree entry mismatch")
     require(all(after.get(p) == meta for p, meta in before.items()

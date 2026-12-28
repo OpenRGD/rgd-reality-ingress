@@ -27,6 +27,18 @@ A01B_ADDITIONS = {b"docs/compatibility/registry.snapshot-2026-12-23.json",
                   b"scripts/check_compat_registry_v02.py",
                   b"tests_registry/test_compat_registry_v02.py",
                   b".github/workflows/ri-a01b-registry-identity.yml"}
+REMEDIATION_BASE = "4f46a27d2ddb55a24a41a5bc8728d753e1de33aa"
+REMEDIATION_TREE = "72cb098c2f4bd7f07ae854bf67c3750f9bf4d7d9"
+REMEDIATION_APP = b"src/reality_ingress/bounded_intake.py"
+REMEDIATION_APP_BLOB = "b994018d7e5252338e13a5d16a57c7d230304207"
+REMEDIATION_MODIFIED = {REMEDIATION_APP, b"tests_intake/test_bounded_intake.py",
+                        b"scripts/check_live_consolidation.py",
+                        b"scripts/check_integration_stack.py",
+                        b"scripts/check_compat_registry_v02.py",
+                        b"tests_registry/test_compat_registry_v02.py"}
+REMEDIATION_ADDITIONS = {b"docs/RI-REMEDIATION-01A-CRASH-RECOVERY.md",
+                         b"tests_remediation/test_crash_recovery.py",
+                         b".github/workflows/ri-remediation-01a.yml"}
 DOC_MODIFIED = {b"scripts/check_live_consolidation.py",
                 b"tests_live_consolidation/test_stored_live_integration.py"}
 DOC_ADDITIONS = {b"docs/RI-CONS-01B-CROSS-OWNER-DOCUMENTATION.md",
@@ -168,6 +180,21 @@ def verify_a01b_scope(expected, current):
     require(len(current) == 139, "unexpected A01B candidate inventory")
 
 
+def verify_remediation_scope(expected, current):
+    require(len(expected) == 139, "unexpected remediation baseline inventory")
+    require(set(expected) <= set(current), "unexpected remediation deletion")
+    require(set(current) - set(expected) == REMEDIATION_ADDITIONS,
+            "unexpected remediation additions")
+    require({p for p in expected if current[p] != expected[p]} ==
+            REMEDIATION_MODIFIED, "unexpected remediation modifications")
+    require(all(current[p].startswith(b"100644 blob ")
+                for p in REMEDIATION_MODIFIED | REMEDIATION_ADDITIONS),
+            "remediation path mode mismatch")
+    require(current[REMEDIATION_APP] == b"100644 blob " + REMEDIATION_APP_BLOB.encode(),
+            "remediation application blob mismatch")
+    require(len(current) == 142, "unexpected remediation inventory")
+
+
 def check():
     for ref in (STORED, LIVE, UNION, DOC_MAIN, DOC_HISTORICAL, DOC_UNION, A01B_BASE):
         git("merge-base", "--is-ancestor", ref, "HEAD")
@@ -185,14 +212,20 @@ def check():
             "frozen A01B base tree mismatch")
     baseline = tree(A01B_BASE)
     verify_documentation_scope(frozen_document_union(), baseline)
-    verify_a01b_scope(baseline, tree("HEAD"))
+    git("merge-base", "--is-ancestor", REMEDIATION_BASE, "HEAD")
+    require(git("rev-parse", REMEDIATION_BASE + "^{tree}").decode().strip() ==
+            REMEDIATION_TREE, "frozen remediation parent tree mismatch")
+    before = tree(REMEDIATION_BASE)
+    verify_a01b_scope(baseline, before)
+    verify_remediation_scope(before, tree("HEAD"))
     # Track content and mode drift in the checkout, not untracked local data.
     git("diff", "--exit-code", "HEAD", "--")
     print("PASS historical CONS-01C scope: 127-blob union and 131-blob main")
     print("PASS CONS-01B: 132-blob documentary union, 130 unchanged, two review modifications, two additions")
     print("PASS original #21 document and all runtime/schema bytes preserved")
     print("PASS A01B: 134 prior blobs, 127 unchanged, seven document/review changes, five additions")
-    print("PASS accepted #24 source/tests and all stored implementations preserved")
+    print("PASS accepted #24 source/tests; historical A03 remains pinned")
+    print("PASS remediation: 139 original blobs, 133 unchanged, six reviewed changes, three additions")
     print("Scope: source candidate only. No operational or physical acceptance.")
 
 

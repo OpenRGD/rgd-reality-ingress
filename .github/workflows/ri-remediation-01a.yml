@@ -1,0 +1,58 @@
+name: RI-REMEDIATION-01A crash recovery
+on:
+  pull_request:
+    paths:
+      - "src/reality_ingress/bounded_intake.py"
+      - "tests_remediation/**"
+      - ".github/workflows/ri-remediation-01a.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/reality_ingress/bounded_intake.py"
+      - "tests_remediation/**"
+      - ".github/workflows/ri-remediation-01a.yml"
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install existing development validator
+        run: python -m pip install "jsonschema==4.23.0"
+      - name: Historical negative replay and guards
+        shell: bash
+        run: |
+          set -euo pipefail
+          old="$RUNNER_TEMP/ri-r001-old"
+          git worktree add --detach "$old" 4f46a27d2ddb55a24a41a5bc8728d753e1de33aa
+          git show 6112b0a87381be160d988850eb64946bcd8e799a:research/ri-research-02a/probe.py > "$RUNNER_TEMP/ri-r001-probe.py" || {
+            git fetch --no-tags origin refs/pull/31/head
+            git show 6112b0a87381be160d988850eb64946bcd8e799a:research/ri-research-02a/probe.py > "$RUNNER_TEMP/ri-r001-probe.py"
+          }
+          (cd "$old" && export PYTHONPATH="$old/src:$old/tests_intake" && python -B scripts/check_live_consolidation.py && python -B -O scripts/check_live_consolidation.py && python -B "$RUNNER_TEMP/ri-r001-probe.py" Characterization.test_R001_payload Characterization.test_R001_envelope && python -B -O "$RUNNER_TEMP/ri-r001-probe.py" Characterization.test_R001_payload Characterization.test_R001_envelope && python -B -m unittest discover -s tests_intake -v && python -B -O -m unittest discover -s tests_intake -v)
+          git worktree remove "$old"
+      - name: Exact candidate scope and current regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests_intake"
+          python -B scripts/check_integration_stack.py
+          python -B -O scripts/check_integration_stack.py
+          python -B scripts/check_compat_registry_v02.py
+          python -B -O scripts/check_compat_registry_v02.py
+          for suite in tests_remediation tests_intake tests_integrity tests_registry tests_imu_compat; do
+            python -B -m unittest discover -s "$suite" -v
+            python -B -O -m unittest discover -s "$suite" -v
+          done

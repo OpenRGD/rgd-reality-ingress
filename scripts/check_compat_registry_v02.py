@@ -114,7 +114,7 @@ def validate_snapshot(doc, schema):
 
 
 def verify_local(doc):
-    """Match the exact baseline tree inventory, and bytes of pinned files today."""
+    """Validate historical pins and the explicit, exact A03 remediation delta."""
     require(guard.git("rev-parse", BASELINE + "^{tree}").decode().strip() == TREE,
             "baseline Git tree mismatch")
     tree = guard.tree(BASELINE)
@@ -132,8 +132,18 @@ def verify_local(doc):
         require(path.is_file(), "missing historical pin")
         with path.open("rb") as file:
             data = file.read(old.MAX_FILE + 1)
-        require(len(data) <= old.MAX_FILE and old.git_blob_sha1(data) == sha,
-                "historical pin bytes changed")
+        if rel.encode() == guard.REMEDIATION_APP:
+            original = guard.git("show", BASELINE + ":" + rel)
+            require(len(original) <= old.MAX_FILE and old.git_blob_sha1(original) == sha,
+                    "historical A03 pin mismatch")
+            require(len(data) <= old.MAX_FILE and
+                    old.git_blob_sha1(data) == guard.REMEDIATION_APP_BLOB,
+                    "exact remediation A03 pin mismatch")
+            guard.verify_remediation_scope(guard.tree(guard.REMEDIATION_BASE),
+                                           guard.tree("HEAD"))
+        else:
+            require(len(data) <= old.MAX_FILE and old.git_blob_sha1(data) == sha,
+                    "historical pin bytes changed")
 
 
 def summary(doc):

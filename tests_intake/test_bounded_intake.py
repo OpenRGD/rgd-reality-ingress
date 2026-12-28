@@ -361,13 +361,13 @@ class IntakeTests(unittest.TestCase):
 
     def test_interrupted_prefix_reimport_recovers_without_rollback_claim(self):
         store = self.store()
-        real = record_sample
-        def broken(s, row):
-            if row["source"]["sample_sequence_uint"] == 2:
-                s.put_payload(canonical_json(row))  # orphan before manifest
+        real = intake._commit_prepared
+        def broken(s, record):
+            if record.line == 2:
+                s.put_payload(record.payload)  # legacy orphan before manifest
                 raise OSError("injected fault")
-            return real(s, row)
-        with patch.object(intake, "record_sample", side_effect=broken):
+            return real(s, record)
+        with patch.object(intake, "_commit_prepared", side_effect=broken):
             result = self.apply(store)
         self.assertEqual((result.status,result.created,result.completed,result.failed_line),
                          ("PARTIAL_OR_UNCERTAIN",1,1,2))
@@ -378,10 +378,11 @@ class IntakeTests(unittest.TestCase):
 
     def test_error_after_manifest_creation_is_uncertain_not_rolled_back(self):
         store = self.store()
-        def uncertain(s,row):
-            record_sample(s,row)
+        real = intake._commit_prepared
+        def uncertain(s,record):
+            real(s,record)
             raise OSError("injected after commit")
-        with patch.object(intake,"record_sample",side_effect=uncertain):
+        with patch.object(intake,"_commit_prepared",side_effect=uncertain):
             result = self.apply(store)
         self.assertEqual((result.status,result.completed,result.failed_line),
                          ("PARTIAL_OR_UNCERTAIN",0,1))
