@@ -41,7 +41,7 @@ jobs:
             git fetch --no-tags origin refs/pull/31/head
             git show 6112b0a87381be160d988850eb64946bcd8e799a:research/ri-research-02a/probe.py > "$RUNNER_TEMP/ri-r001-probe.py"
           }
-          (cd "$old" && export PYTHONPATH="$old/src:$old/tests_intake" && python -B scripts/check_live_consolidation.py && python -B -O scripts/check_live_consolidation.py && python -B "$RUNNER_TEMP/ri-r001-probe.py" Characterization.test_R001_payload Characterization.test_R001_envelope && python -B -O "$RUNNER_TEMP/ri-r001-probe.py" Characterization.test_R001_payload Characterization.test_R001_envelope && python -B -m unittest discover -s tests_intake -v && python -B -O -m unittest discover -s tests_intake -v)
+          (cd "$old" && export PYTHONPATH="$old/src:$old/tests_intake" && python -B scripts/check_live_consolidation.py && python -B -O scripts/check_live_consolidation.py && python -B "$RUNNER_TEMP/ri-r001-probe.py" Characterization.test_R001_payload Characterization.test_R001_envelope Characterization.test_R002_original_spool_a5 Characterization.test_R003_origin_claim && python -B -O "$RUNNER_TEMP/ri-r001-probe.py" Characterization.test_R001_payload Characterization.test_R001_envelope Characterization.test_R002_original_spool_a5 Characterization.test_R003_origin_claim && python -B -m unittest discover -s tests_intake -v && python -B -O -m unittest discover -s tests_intake -v)
           git worktree remove "$old"
       - name: Review F01 historical counterexamples
         shell: bash

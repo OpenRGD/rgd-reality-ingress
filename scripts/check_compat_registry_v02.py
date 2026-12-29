@@ -137,10 +137,11 @@ def verify_local(doc):
             require(len(original) <= old.MAX_FILE and old.git_blob_sha1(original) == sha,
                     "historical A03 pin mismatch")
             require(len(data) <= old.MAX_FILE and
-                    old.git_blob_sha1(data) == guard.REMEDIATION_APP_BLOB,
+                    old.git_blob_sha1(data) == guard.BOUNDARY_APP_BLOB,
                     "exact remediation A03 pin mismatch")
-            guard.verify_remediation_scope(guard.tree(guard.REMEDIATION_BASE),
-                                           guard.tree("HEAD"))
+            prior = guard.tree(guard.BOUNDARY_BASE)
+            guard.verify_remediation_scope(guard.tree(guard.REMEDIATION_BASE), prior)
+            guard.verify_boundary_scope(prior, guard.tree("HEAD"))
         else:
             require(len(data) <= old.MAX_FILE and old.git_blob_sha1(data) == sha,
                     "historical pin bytes changed")

@@ -260,7 +260,7 @@ def _vector(value):
             all(type(x) in (int, float) and math.isfinite(x) for x in value))
 
 
-def _validate_row(row, scope):
+def _validate_row(row, scope, *, allowed_claims=("physical",)):
     _require(_keys(row, {"schema_ref_str", "producer_str", "source",
                          "temporal_binding", "payload"}), "UNSUPPORTED_ROW_SHAPE")
     validate_sample(row)
@@ -288,7 +288,8 @@ def _validate_row(row, scope):
     allowed = _WRAPPER_KEYS | (_EXTRA_KEYS if scope.producer in GENERALIZED_PROFILES else frozenset())
     _require(_keys(wrapper, allowed), "UNSUPPORTED_IMU_REPRESENTATION")
     _require(wrapper["console_delivery_status"] == "accepted_http_202"
-             and wrapper["source_kind_claim"] == "physical"
+             and type(wrapper["source_kind_claim"]) is str
+             and wrapper["source_kind_claim"] in allowed_claims
              and wrapper["quality"] == "unverified"
              and wrapper["reference_frame"] == "imu_sensor_axes_unverified",
              "UNSUPPORTED_IMU_QUALITY")
@@ -328,7 +329,7 @@ def _validate_row(row, scope):
     return seq, stamp["received_monotonic_ns"], payload, digest, env["observation_id_str"], encoded
 
 
-def _prepare(raw, scope, report, limits):
+def _prepare(raw, scope, report, limits, *, allowed_claims=("physical",), associations=None):
     lines = raw[:-1].split(b"\n")
     _require(len(lines) == report["written"] and len(lines) <= limits.max_rows,
              "COMPLETION_COUNT_MISMATCH")
@@ -337,12 +338,14 @@ def _prepare(raw, scope, report, limits):
     seen = {}
     last_seq, last_mono = -1, -1
     payload_total = 0
+    offset = 0
     for number, line in enumerate(lines, 1):
         _require(bool(line) and not line.endswith(b"\r")
                  and len(line) + 1 <= limits.max_line_bytes, "LINE_BYTE_OR_FORMAT_LIMIT")
         try:
             row = _decode(line, limits.max_line_bytes)
-            seq, mono, payload, digest, obs_id, encoded = _validate_row(row, scope)
+            seq, mono, payload, digest, obs_id, encoded = _validate_row(
+                row, scope, allowed_claims=allowed_claims)
         except IntakeError:
             raise
         except (BindingError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
@@ -350,6 +353,14 @@ def _prepare(raw, scope, report, limits):
         _require(len(payload) <= limits.max_line_bytes, "CANONICAL_ROW_BYTE_LIMIT")
         payload_total += len(payload)
         _require(payload_total <= limits.max_spool_bytes, "CANONICAL_SPOOL_BYTE_LIMIT")
+        if associations is not None:
+            exact_line = line + b"\n"
+            associations.append({"line": number, "offset_bytes": offset,
+                "length_bytes": len(exact_line),
+                "line_sha256": hashlib.sha256(exact_line).hexdigest(),
+                "source_kind_claim": row["payload"]["source_kind_claim"],
+                "canonical_sha256": digest, "planned_observation_id": obs_id})
+        offset += len(line) + 1
         if seq in seen:
             _require(seen[seq] == (obs_id, digest), "SESSION_SEQUENCE_CONFLICT")
             continue

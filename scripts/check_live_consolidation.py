@@ -39,6 +39,18 @@ REMEDIATION_MODIFIED = {REMEDIATION_APP, b"tests_intake/test_bounded_intake.py",
 REMEDIATION_ADDITIONS = {b"docs/RI-REMEDIATION-01A-CRASH-RECOVERY.md",
                          b"tests_remediation/test_crash_recovery.py",
                          b".github/workflows/ri-remediation-01a.yml"}
+BOUNDARY_BASE = "8b216da717251dc0c28c94c5c2a3ecbbbd88871c"
+BOUNDARY_TREE = "5dd6f8612a6ef74795291860aa07891a855d0260"
+BOUNDARY_APP_BLOB = "58c429a975dc460c5278de1c0ba7d8b30ebe49d3"
+BOUNDARY_MODULE = b"src/reality_ingress/boundary_artifact.py"
+BOUNDARY_MODULE_BLOB = "71385739993e156660c6a4eb3bab69f9b3e24b88"
+BOUNDARY_MODIFIED = {REMEDIATION_APP, b"scripts/check_live_consolidation.py",
+                     b"scripts/check_integration_stack.py",
+                     b"scripts/check_compat_registry_v02.py",
+                     b"tests_registry/test_compat_registry_v02.py",
+                     b".github/workflows/ri-remediation-01a.yml"}
+BOUNDARY_ADDITIONS = {BOUNDARY_MODULE, b"tests_remediation/test_boundary_artifact.py",
+                      b"docs/RI-REMEDIATION-01B-BOUNDARY-ARTIFACT.md"}
 DOC_MODIFIED = {b"scripts/check_live_consolidation.py",
                 b"tests_live_consolidation/test_stored_live_integration.py"}
 DOC_ADDITIONS = {b"docs/RI-CONS-01B-CROSS-OWNER-DOCUMENTATION.md",
@@ -195,6 +207,22 @@ def verify_remediation_scope(expected, current):
     require(len(current) == 142, "unexpected remediation inventory")
 
 
+def verify_boundary_scope(expected, current):
+    require(len(expected) == 142, "unexpected boundary parent inventory")
+    require(set(expected) <= set(current), "unexpected boundary deletion")
+    require(set(current) - set(expected) == BOUNDARY_ADDITIONS,
+            "unexpected boundary additions")
+    require({p for p in expected if current[p] != expected[p]} ==
+            BOUNDARY_MODIFIED, "unexpected boundary modifications")
+    require(all(current[p].startswith(b"100644 blob ")
+                for p in BOUNDARY_MODIFIED | BOUNDARY_ADDITIONS),
+            "boundary path mode mismatch")
+    require(current[REMEDIATION_APP] == b"100644 blob " + BOUNDARY_APP_BLOB.encode()
+            and current[BOUNDARY_MODULE] == b"100644 blob " + BOUNDARY_MODULE_BLOB.encode(),
+            "boundary application blob mismatch")
+    require(len(current) == 145, "unexpected boundary inventory")
+
+
 def check():
     for ref in (STORED, LIVE, UNION, DOC_MAIN, DOC_HISTORICAL, DOC_UNION, A01B_BASE):
         git("merge-base", "--is-ancestor", ref, "HEAD")
@@ -217,7 +245,12 @@ def check():
             REMEDIATION_TREE, "frozen remediation parent tree mismatch")
     before = tree(REMEDIATION_BASE)
     verify_a01b_scope(baseline, before)
-    verify_remediation_scope(before, tree("HEAD"))
+    git("merge-base", "--is-ancestor", BOUNDARY_BASE, "HEAD")
+    require(git("rev-parse", BOUNDARY_BASE + "^{tree}").decode().strip() ==
+            BOUNDARY_TREE, "frozen 01A.2 parent tree mismatch")
+    prior = tree(BOUNDARY_BASE)
+    verify_remediation_scope(before, prior)
+    verify_boundary_scope(prior, tree("HEAD"))
     # Track content and mode drift in the checkout, not untracked local data.
     git("diff", "--exit-code", "HEAD", "--")
     print("PASS historical CONS-01C scope: 127-blob union and 131-blob main")
@@ -226,6 +259,7 @@ def check():
     print("PASS A01B: 134 prior blobs, 127 unchanged, seven document/review changes, five additions")
     print("PASS accepted #24 source/tests; historical A03 remains pinned")
     print("PASS remediation: 139 original blobs, 133 unchanged, six reviewed changes, three additions")
+    print("PASS 01B: 142 parent blobs, 136 unchanged, six modifications, three additions")
     print("Scope: source candidate only. No operational or physical acceptance.")
 
 

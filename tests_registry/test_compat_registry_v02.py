@@ -110,7 +110,7 @@ class DatedRegistryTests(unittest.TestCase):
                     guard.verify_a01b_scope(baseline, changed)
 
     def test_explicit_remediation_scope_refuses_unrelated_or_unpinned_drift(self):
-        before, current = guard.tree(guard.REMEDIATION_BASE), guard.tree("HEAD")
+        before, current = guard.tree(guard.REMEDIATION_BASE), guard.tree(guard.BOUNDARY_BASE)
         guard.verify_remediation_scope(before, current)
         for path in (guard.REMEDIATION_APP, b"src/reality_ingress/evidence.py",
                      b"docs/compatibility/registry.snapshot-2026-12-23.json",
@@ -120,6 +120,19 @@ class DatedRegistryTests(unittest.TestCase):
                 changed[path] = b"100644 blob " + b"0"*40
                 with self.assertRaises(guard.ScopeError):
                     guard.verify_remediation_scope(before, changed)
+
+    def test_explicit_boundary_scope_refuses_unrelated_or_unpinned_drift(self):
+        before, current = guard.tree(guard.BOUNDARY_BASE), guard.tree("HEAD")
+        guard.verify_boundary_scope(before, current)
+        for path in (guard.REMEDIATION_APP, guard.BOUNDARY_MODULE,
+                     b"src/reality_ingress/evidence.py",
+                     b"contracts/consumer-observation-ref.v0.1-candidate.schema.json",
+                     b"unexpected-file"):
+            with self.subTest(path=path):
+                changed = dict(current)
+                changed[path] = b"100644 blob " + b"0"*40
+                with self.assertRaises(guard.ScopeError):
+                    guard.verify_boundary_scope(before, changed)
 
 
 if __name__ == "__main__":
