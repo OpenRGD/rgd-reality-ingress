@@ -51,6 +51,15 @@ BOUNDARY_MODIFIED = {REMEDIATION_APP, b"scripts/check_live_consolidation.py",
                      b".github/workflows/ri-remediation-01a.yml"}
 BOUNDARY_ADDITIONS = {BOUNDARY_MODULE, b"tests_remediation/test_boundary_artifact.py",
                       b"docs/RI-REMEDIATION-01B-BOUNDARY-ARTIFACT.md"}
+COVERAGE_BASE = "6be6a2c2cd80a6f57a54becaf65fb1d14b5f3eb6"
+COVERAGE_TREE = "1d6d9aef6354809f6b9f308a0a378f4529381456"
+COVERAGE_APP_BLOB = "63f764e408e8d80055535e06fe9b161c77f2bd93"
+COVERAGE_MODIFIED = {BOUNDARY_MODULE, b"scripts/check_live_consolidation.py",
+                     b"scripts/check_compat_registry_v02.py",
+                     b"tests_registry/test_compat_registry_v02.py",
+                     b"tests_remediation/test_boundary_artifact.py",
+                     b".github/workflows/ri-remediation-01a.yml"}
+COVERAGE_ADDITIONS = {b"docs/RI-REMEDIATION-01C-ADMISSION-COVERAGE.md"}
 DOC_MODIFIED = {b"scripts/check_live_consolidation.py",
                 b"tests_live_consolidation/test_stored_live_integration.py"}
 DOC_ADDITIONS = {b"docs/RI-CONS-01B-CROSS-OWNER-DOCUMENTATION.md",
@@ -223,6 +232,21 @@ def verify_boundary_scope(expected, current):
     require(len(current) == 145, "unexpected boundary inventory")
 
 
+def verify_coverage_scope(expected, current):
+    require(len(expected) == 145, "unexpected coverage parent inventory")
+    require(set(expected) <= set(current), "unexpected coverage deletion")
+    require(set(current) - set(expected) == COVERAGE_ADDITIONS,
+            "unexpected coverage additions")
+    require({p for p in expected if current[p] != expected[p]} ==
+            COVERAGE_MODIFIED, "unexpected coverage modifications")
+    require(all(current[p].startswith(b"100644 blob ")
+                for p in COVERAGE_MODIFIED | COVERAGE_ADDITIONS),
+            "coverage path mode mismatch")
+    require(current[BOUNDARY_MODULE] == b"100644 blob " + COVERAGE_APP_BLOB.encode(),
+            "coverage application blob mismatch")
+    require(len(current) == 146, "unexpected coverage inventory")
+
+
 def check():
     for ref in (STORED, LIVE, UNION, DOC_MAIN, DOC_HISTORICAL, DOC_UNION, A01B_BASE):
         git("merge-base", "--is-ancestor", ref, "HEAD")
@@ -250,7 +274,12 @@ def check():
             BOUNDARY_TREE, "frozen 01A.2 parent tree mismatch")
     prior = tree(BOUNDARY_BASE)
     verify_remediation_scope(before, prior)
-    verify_boundary_scope(prior, tree("HEAD"))
+    git("merge-base", "--is-ancestor", COVERAGE_BASE, "HEAD")
+    require(git("rev-parse", COVERAGE_BASE + "^{tree}").decode().strip() ==
+            COVERAGE_TREE, "frozen 01B parent tree mismatch")
+    boundary = tree(COVERAGE_BASE)
+    verify_boundary_scope(prior, boundary)
+    verify_coverage_scope(boundary, tree("HEAD"))
     # Track content and mode drift in the checkout, not untracked local data.
     git("diff", "--exit-code", "HEAD", "--")
     print("PASS historical CONS-01C scope: 127-blob union and 131-blob main")
@@ -260,6 +289,7 @@ def check():
     print("PASS accepted #24 source/tests; historical A03 remains pinned")
     print("PASS remediation: 139 original blobs, 133 unchanged, six reviewed changes, three additions")
     print("PASS 01B: 142 parent blobs, 136 unchanged, six modifications, three additions")
+    print("PASS 01C: 145 parent blobs, 139 unchanged, six modifications, one addition")
     print("Scope: source candidate only. No operational or physical acceptance.")
 
 

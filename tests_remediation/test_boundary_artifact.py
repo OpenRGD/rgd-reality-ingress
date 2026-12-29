@@ -12,7 +12,8 @@ from unittest.mock import patch
 from reality_ingress import bounded_intake as ri
 from reality_ingress import boundary_artifact as ba
 from reality_ingress.evidence import EvidenceStore
-from reality_ingress.generic import canonical_json, record_sample
+from reality_ingress.generic import canonical_json, record_sample, ingest_jsonl
+from reality_ingress.interop_numeric import MAX_U64
 from reality_ingress.consumer_ref import verified_ref_from_store
 from test_bounded_intake import scope_fixture, row_fixture as historical_row_fixture
 
@@ -66,10 +67,10 @@ class BoundaryArtifactTests(unittest.TestCase):
         folder = self.store.root/ba.DIRECTORY
         return folder/(receipt.spool_sha256+".jsonl"),folder/(receipt.spool_sha256+".json")
 
-    def verify(self, receipt):
+    def verify(self, receipt, **kw):
         return ba.verify_boundary_artifact(self.store,
             expected_spool_sha256=receipt.spool_sha256,
-            expected_association_sha256=receipt.association_sha256)
+            expected_association_sha256=receipt.association_sha256, **kw)
 
     def no_projection(self):
         self.assertEqual(list(self.store.observations.iterdir()),[])
@@ -309,6 +310,180 @@ class BoundaryArtifactTests(unittest.TestCase):
         self.assertEqual(self.verify(p).status,"REJECTED")
         self.assertEqual(self.apply().reason,"BOUNDARY_ASSOCIATION_MISSING")
         self.assertEqual(a.read_bytes(),self.raw)
+
+    def test_coverage_counts_unique_labels_and_declared_exporter_counters(self):
+        rows = [row_fixture(self.scope,n,123456789+n) for n in (1,2,5,6,10)]
+        self.write(rows[:3]+[rows[0]]+rows[3:])
+        self.completion.update(dropped=2,skipped_rate=3,skipped_limit=0)
+        p = self.preview()
+        c = p.coverage
+        self.assertEqual(p.admission_status,"PREVIEW_STRICT_VALIDATED")
+        self.assertFalse(p.boundary_confirmed)
+        self.assertEqual((c.input_rows,c.unique_rows,c.duplicate_rows),(6,5,1))
+        self.assertEqual((c.first_sequence,c.last_sequence,c.internal_absent_labels),(1,10,5))
+        self.assertEqual([(g.first_absent,g.last_absent,g.absent_labels) for g in c.gaps],
+                         [(3,4,2),(7,9,3)])
+        self.assertTrue(all(g.classification=="ABSENT_FROM_SELECTED_SPOOL_CAUSE_UNKNOWN"
+                            for g in c.gaps))
+        self.assertEqual((c.exporter_dropped_claim,c.exporter_skipped_rate_claim,
+                          c.exporter_skipped_limit_claim),(2,3,0))
+        self.assertEqual(c.exporter_counter_basis,"SUPPLIED_A5_EXPORTER_COUNTERS_NOT_ATTESTED")
+        self.assertEqual(c.acquisition_coverage,"UNKNOWN")
+        self.assertIsNone(c.physically_not_observed_count)
+        self.assertIsNone(c.physically_lost_count)
+        self.assertIsNone(c.not_retained_count)
+        self.assertIsNone(c.withheld_count)
+        self.assertFalse(c.archive_completeness_verified)
+        self.no_custody()
+        result=self.apply(preview=p)
+        self.assertEqual((result.status,result.created,result.admission_status),
+                         ("IMPORTED",5,"SELECTED_CONTENT_COMMITTED"))
+        verified=self.verify(p,require_coverage=True)
+        self.assertEqual(verified.admission_status,"SELECTED_CONTENT_REVALIDATED")
+        self.assertEqual(verified.coverage,c)
+        self.assertEqual(verified.historical_admission_route,"UNKNOWN")
+        manifest=json.loads(self.paths(p)[1].read_bytes())
+        self.assertEqual(manifest["coverage"]["internal_absent_labels"],5)
+        self.assertEqual(manifest["completion_claims"]["dropped"],2)
+        self.assertEqual(manifest["admission"]["completion"],"SUPPLIED_A5_DIGEST_MATCHED")
+        self.assert_no_authority(verified)
+
+    def test_contiguous_selection_does_not_imply_acquisition_completeness(self):
+        self.write([row_fixture(self.scope,7,10),row_fixture(self.scope,8,11)])
+        p=self.preview()
+        c=p.coverage
+        self.assertEqual((c.first_sequence,c.last_sequence,c.internal_absent_labels),(7,8,0))
+        self.assertEqual(c.gaps,())
+        self.assertEqual((c.before_first,c.after_last,c.acquisition_coverage),
+                         ("UNKNOWN","UNKNOWN","UNKNOWN"))
+        self.assertIsNone(c.exporter_dropped_claim)
+        self.assertEqual(c.exporter_counter_basis,"UNKNOWN")
+        self.completion.update(dropped=0,skipped_rate=0,skipped_limit=0)
+        q=self.preview()
+        self.assertNotEqual(p.association_sha256,q.association_sha256)
+        self.assertEqual(q.coverage.exporter_dropped_claim,0)
+        self.assertEqual(q.coverage.acquisition_coverage,"UNKNOWN")
+        self.assertEqual(self.apply(preview=p).reason,"ASSOCIATION_HASH_MISMATCH")
+        self.no_custody()
+        self.assertEqual(self.apply(preview=q).status,"IMPORTED")
+        self.assertEqual(self.verify(q,require_coverage=True).coverage,q.coverage)
+
+    def test_native_u64_gap_is_one_bounded_interval(self):
+        self.write([row_fixture(self.scope,1,1),row_fixture(self.scope,MAX_U64,2)])
+        p=self.preview()
+        self.assertEqual(p.status,"PREVIEW")
+        self.assertEqual(p.coverage.gaps,(ba.SequenceGap(2,MAX_U64-1,MAX_U64-2),))
+        self.assertEqual(p.coverage.internal_absent_labels,MAX_U64-2)
+        self.assertEqual(self.apply(preview=p).status,"IMPORTED")
+        self.assertEqual(self.verify(p,require_coverage=True).coverage,p.coverage)
+
+    def test_invalid_exporter_counters_fail_preflight_and_missing_remains_unknown(self):
+        for key in ("dropped","skipped_rate","skipped_limit"):
+            for value in (True,None,-1,0.5,"3",MAX_U64+1):
+                with self.subTest(key=key,value=value):
+                    self.completion[key]=value
+                    self.assertEqual(self.preview().reason,"OUTSIDE_NATIVE_U64_DOMAIN")
+                    self.no_custody()
+                    del self.completion[key]
+        self.completion["dropped"]=MAX_U64
+        p=self.preview()
+        self.assertEqual(p.coverage.exporter_dropped_claim,MAX_U64)
+        self.assertIsNone(p.coverage.exporter_skipped_rate_claim)
+        self.assertIsNone(p.coverage.exporter_skipped_limit_claim)
+
+    def test_legacy_duplicate_key_import_cannot_supply_strict_admission(self):
+        bad=canonical_json(self.row).replace(b'"temperature_c":null',
+            b'"temperature_c":20.0,"temperature_c":99.0',1)+b"\n"
+        self.assertIn(b'"temperature_c":20.0,"temperature_c":99.0',bad)
+        self.write([self.row],bad)
+        self.assertEqual(self.preview().reason,"INVALID_SOURCE_RECORD")
+        legacy=ingest_jsonl(self.store,self.path)
+        self.assertEqual(legacy["new_observations"],1)
+        obs=next(self.store.observations.glob("*.json")).stem
+        ref=verified_ref_from_store(self.store,obs)
+        self.assertEqual(ref["integrity_status"],"verified_local_hash")
+        self.assertNotIn("admission_status",ref)
+        self.assertFalse((self.store.root/ba.DIRECTORY).exists())
+        rejected=ba.verify_boundary_artifact(self.store,
+            expected_spool_sha256=sha(bad), expected_association_sha256="0"*64,
+            require_coverage=True)
+        self.assertEqual(rejected.status,"REJECTED")
+        self.assertIsNone(rejected.coverage)
+        self.assertEqual(rejected.admission_status,"NOT_ESTABLISHED")
+        # A separate valid strict artifact can establish present content
+        # correspondence, never a historical import route for the old ID.
+        good=json.loads(bad)
+        self.write([good])
+        p=self.apply()
+        self.assertEqual((p.status,p.created,p.already_present),("IMPORTED",0,1))
+        v=self.verify(p,require_coverage=True)
+        self.assertEqual(v.admission_status,"SELECTED_CONTENT_REVALIDATED")
+        self.assertEqual(v.historical_admission_route,"UNKNOWN")
+        self.assertEqual(list(self.store.observations.glob("*.json"))[0].stem,obs)
+
+    def test_01b_legacy_manifest_stays_immutable_and_does_not_supply_01c(self):
+        self.completion.update(dropped=2,skipped_rate=3,skipped_limit=0)
+        old=self.preview(profile=ba.LEGACY_PROFILE)
+        self.assertEqual(self.apply(preview=old,profile=ba.LEGACY_PROFILE).status,"IMPORTED")
+        a,m=self.paths(old)
+        original=m.read_bytes()
+        manifest=json.loads(original)
+        self.assertEqual(manifest["profile"],ba.LEGACY_PROFILE)
+        self.assertNotIn("coverage",manifest)
+        self.assertNotIn("admission",manifest)
+        self.assertNotIn("dropped",manifest["completion_claims"])
+        verified=self.verify(old)
+        self.assertEqual(verified.status,"MATCHED_SELECTED_BOUNDARY")
+        self.assertIsNone(verified.coverage)
+        self.assertEqual(verified.admission_status,"LEGACY_ASSOCIATION_NO_01C_ASSESSMENT")
+        self.assertEqual(self.verify(old,require_coverage=True).reason,
+                         "ADMISSION_COVERAGE_REQUIRED")
+        self.assertEqual(self.apply().status,"REJECTED")
+        self.assertEqual(m.read_bytes(),original)
+        self.assertEqual(a.read_bytes(),self.raw)
+        self.assertEqual(self.apply(preview=old,profile=ba.LEGACY_PROFILE).already_present,1)
+
+    def test_derived_coverage_and_admission_tampering_even_with_new_digest_refused(self):
+        self.write([row_fixture(self.scope,1,1),row_fixture(self.scope,50,2)])
+        p=self.apply()
+        _,m=self.paths(p)
+        original=m.read_bytes()
+        for section,key,value in (
+            ("coverage","internal_absent_labels",0),
+            ("coverage","acquisition_coverage","COMPLETE"),
+            ("admission","historical_admission_route","STRICT_IMPORT_PROVEN")):
+            with self.subTest(section=section,key=key):
+                manifest=json.loads(original)
+                manifest[section][key]=value
+                altered=canonical_json(manifest)
+                m.write_bytes(altered)
+                self.assertEqual(self.verify(p,require_coverage=True).reason,
+                                 "ASSOCIATION_HASH_MISMATCH")
+                r=ba.verify_boundary_artifact(self.store,
+                    expected_spool_sha256=p.spool_sha256,
+                    expected_association_sha256=sha(altered), require_coverage=True)
+                self.assertEqual(r.reason,"ASSOCIATION_RECONSTRUCTION_MISMATCH")
+                self.assertIsNone(r.coverage)
+                m.write_bytes(original)
+        self.assertEqual(self.verify(p,require_coverage=True).status,"MATCHED_SELECTED_BOUNDARY")
+
+    def test_partial_or_replay_does_not_certify_legacy_projection(self):
+        self.write([row_fixture(self.scope,1,1),row_fixture(self.scope,50,2)])
+        p=self.preview()
+        with patch.object(ri,"_commit_prepared",side_effect=OSError("fault")):
+            r=self.apply(preview=p)
+        self.assertEqual((r.status,r.admission_status,r.projection_confirmed),
+                         ("PARTIAL_OR_UNCERTAIN","PREVIEW_STRICT_VALIDATED",0))
+        self.assertEqual(self.verify(p,require_coverage=True).status,"REJECTED")
+        self.store=EvidenceStore(self.root/"replay-store")
+        replay=self.apply("replay")
+        self.assertEqual((replay.status,replay.projection_confirmed),("RETAINED_ONLY",0))
+        v=self.verify(replay,require_coverage=True)
+        self.assertEqual((v.admission_status,v.projection_confirmed),
+                         ("SELECTED_CONTENT_REVALIDATED",0))
+        self.assertEqual(v.coverage.acquisition_coverage,"UNKNOWN")
+        self.no_projection()
+        self.assert_no_authority(v)
 
 
 if __name__ == "__main__":
