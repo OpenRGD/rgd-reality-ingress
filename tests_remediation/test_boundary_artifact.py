@@ -14,7 +14,14 @@ from reality_ingress import boundary_artifact as ba
 from reality_ingress.evidence import EvidenceStore
 from reality_ingress.generic import canonical_json, record_sample
 from reality_ingress.consumer_ref import verified_ref_from_store
-from test_bounded_intake import scope_fixture, row_fixture
+from test_bounded_intake import scope_fixture, row_fixture as historical_row_fixture
+
+
+def row_fixture(scope, seq=1, mono=123456789):
+    # Reuse the frozen a4 shape; a5 adds its completion digest at spool level.
+    row = historical_row_fixture(replace(scope, producer=ri.GENERALIZED),seq,mono)
+    row["producer_str"] = scope.producer
+    return row
 
 
 def sha(data):
