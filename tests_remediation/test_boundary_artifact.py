@@ -11,6 +11,8 @@ from unittest.mock import patch
 
 from reality_ingress import bounded_intake as ri
 from reality_ingress import boundary_artifact as ba
+from reality_ingress import sealed_batch as sb
+from reality_ingress.integrity_inspection import audit_inventory
 from reality_ingress.evidence import EvidenceStore
 from reality_ingress.generic import canonical_json, record_sample, ingest_jsonl
 from reality_ingress.interop_numeric import MAX_U64
@@ -484,6 +486,227 @@ class BoundaryArtifactTests(unittest.TestCase):
         self.assertEqual(v.coverage.acquisition_coverage,"UNKNOWN")
         self.no_projection()
         self.assert_no_authority(v)
+
+    def prepare_batch(self, context="physical_claimed"):
+        return sb.prepare_expected_batch(self.spool,self.scope,self.completion,
+                                         context=context)
+
+    def verify_batch(self, expected, **kw):
+        args=dict(expected_receipt=expected.receipt,
+                  expected_receipt_sha256=expected.receipt_sha256)
+        args.update(kw)
+        return sb.verify_expected_batch(self.store,**args)
+
+    def apply_batch(self, expected, context="physical_claimed"):
+        return ba.apply_boundary_spool(self.store,self.spool,self.scope,self.completion,
+            context=context,expected_spool_sha256=expected.spool_sha256,
+            expected_association_sha256=expected.association_sha256,retain_original=True)
+
+    def expected_paths(self, expected):
+        return [sb._path(self.store,m) for m in json.loads(expected.receipt)["members"]]
+
+    def test_batch_preview_outside_store_and_independent_complete_check(self):
+        rows=[row_fixture(self.scope,n,123456789+n) for n in (1,2,5)]
+        self.write(rows+[rows[0]])
+        expected=self.prepare_batch()
+        self.assertEqual((expected.status,expected.expected_members),
+                         ("EXPECTED_BATCH_PREPARED",8))
+        self.assertEqual(expected,self.prepare_batch())
+        self.no_custody()
+        empty=self.verify_batch(expected)
+        self.assertEqual((empty.status,empty.not_found_members,empty.matched_members),
+                         ("INCOMPLETE_EXPECTED_BATCH",8,0))
+        self.assertFalse(empty.membership_verified)
+        self.assertFalse(empty.historical_presence_verified)
+        result=self.apply_batch(expected)
+        self.assertEqual((result.status,result.created),("IMPORTED",3))
+        self.path.unlink()
+        r=self.verify_batch(expected)
+        self.assertEqual((r.status,r.expected_members,r.matched_members),
+                         ("MATCHED_EXPECTED_BATCH",8,8))
+        self.assertTrue(r.membership_verified)
+        self.assertTrue(r.association_reconstructed)
+        for k in ("archive_completeness_verified","historical_presence_verified",
+                  "source_verified","time_qualified","retention_authority_verified",
+                  "access_verified","history_committed","actuation_enabled"):
+            self.assertIs(getattr(r,k),False)
+        self.assertEqual(r.acquisition_coverage,"UNKNOWN")
+
+    def test_R004_complete_pairs_and_tail_deletion_detected(self):
+        self.write([row_fixture(self.scope,n,123456789+n) for n in range(1,11)])
+        expected=self.prepare_batch()
+        self.assertEqual(expected.expected_members,22)
+        self.assertEqual(self.apply_batch(expected).created,10)
+        before=self.verify_batch(expected)
+        self.assertEqual((before.status,before.matched_members),
+                         ("MATCHED_EXPECTED_BATCH",22))
+        paths=self.expected_paths(expected)
+        for index in (2,6,9):
+            paths[2+2*index].unlink()
+            paths[3+2*index].unlink()
+        # Historical inventory still sees a self-consistent set of 7 pairs.
+        census=audit_inventory(self.store.root)
+        self.assertEqual((census.status,census.observation_manifests,
+                          census.missing_payload_count,census.candidate_orphan_count),
+                         ("COMPLETE_CANDIDATE_CENSUS",7,0,0))
+        self.assertEqual(self.store.verify()["status"],"PASS")
+        r=self.verify_batch(expected)
+        self.assertEqual((r.status,r.expected_members,r.matched_members,r.not_found_members),
+                         ("INCOMPLETE_EXPECTED_BATCH",22,16,6))
+        self.assertTrue(r.association_reconstructed)
+        self.assertFalse(r.membership_verified)
+        self.assertFalse(r.historical_presence_verified)
+
+    def test_missing_original_association_and_entire_batch(self):
+        self.write([self.row,row_fixture(self.scope,2,123456790)])
+        expected=self.prepare_batch()
+        self.assertEqual(self.apply_batch(expected).status,"IMPORTED")
+        paths=self.expected_paths(expected)
+        paths[1].unlink()
+        r=self.verify_batch(expected)
+        self.assertEqual((r.status,r.matched_members,r.not_found_members),
+                         ("INCOMPLETE_EXPECTED_BATCH",5,1))
+        self.assertFalse(r.association_reconstructed)
+        paths[0].unlink()
+        r=self.verify_batch(expected)
+        self.assertEqual((r.status,r.matched_members,r.not_found_members),
+                         ("INCOMPLETE_EXPECTED_BATCH",4,2))
+        for path in paths[2:]:
+            path.unlink()
+        r=self.verify_batch(expected)
+        self.assertEqual((r.status,r.matched_members,r.not_found_members),
+                         ("INCOMPLETE_EXPECTED_BATCH",0,6))
+        self.assertFalse(r.membership_verified)
+
+    def test_truncated_reordered_or_altered_expected_membership_refused(self):
+        self.write([self.row,row_fixture(self.scope,2,123456790)])
+        expected=self.prepare_batch()
+        self.assertEqual(self.apply_batch(expected).status,"IMPORTED")
+        doc=json.loads(expected.receipt)
+        doc["members"]=doc["members"][:-2]
+        truncated=canonical_json(doc)
+        self.assertEqual(self.verify_batch(expected,expected_receipt=truncated).reason,
+                         "BATCH_RECEIPT_HASH_MISMATCH")
+        r=self.verify_batch(expected,expected_receipt=truncated,
+                            expected_receipt_sha256=sha(truncated))
+        self.assertEqual((r.status,r.reason),
+                         ("REJECTED","BATCH_MEMBERSHIP_RECONSTRUCTION_MISMATCH"))
+        doc=json.loads(expected.receipt)
+        doc["members"][2:]=doc["members"][4:]+doc["members"][2:4]
+        reordered=canonical_json(doc)
+        self.assertEqual(self.verify_batch(expected,expected_receipt=reordered,
+            expected_receipt_sha256=sha(reordered)).reason,
+            "BATCH_MEMBERSHIP_RECONSTRUCTION_MISMATCH")
+        self.assertEqual(self.verify_batch(expected).status,"MATCHED_EXPECTED_BATCH")
+
+    def test_member_content_and_unsafe_path_fail_closed(self):
+        expected=self.prepare_batch()
+        self.assertEqual(self.apply_batch(expected).status,"IMPORTED")
+        paths=self.expected_paths(expected)
+        payload,env=paths[2:]
+        original=payload.read_bytes()
+        payload.write_bytes(b"x"*len(original))
+        r=self.verify_batch(expected)
+        self.assertEqual((r.status,r.mismatched_members,r.matched_members),
+                         ("INCOMPLETE_EXPECTED_BATCH",1,3))
+        payload.write_bytes(original)
+        before=env.read_bytes()
+        env.unlink()
+        env.symlink_to(payload)
+        r=self.verify_batch(expected)
+        self.assertEqual((r.status,r.unavailable_members,r.matched_members),
+                         ("INCOMPLETE_EXPECTED_BATCH",1,3))
+        self.assertTrue(env.is_symlink())
+        env.unlink()
+        env.write_bytes(before)
+        env.chmod(0o600)
+        self.assertEqual(self.verify_batch(expected).status,"MATCHED_EXPECTED_BATCH")
+
+    def test_disposition_claims_are_not_probed_and_never_complete(self):
+        expected=self.prepare_batch()
+        self.assertEqual(self.apply_batch(expected).status,"IMPORTED")
+        members=json.loads(expected.receipt)["members"]
+        excluded=[sb._token(members[0]),sb._token(members[3])]
+        real=sb._inspect
+        def deny_probe(store,member):
+            if sb._token(member) in excluded:
+                raise AssertionError("excluded member inspected")
+            return real(store,member)
+        with patch.object(sb,"_inspect",side_effect=deny_probe):
+            r=self.verify_batch(expected,withheld=(excluded[0],),
+                                not_retained=(excluded[1],))
+        self.assertEqual((r.status,r.matched_members,r.withheld_claim_members,
+                          r.not_retained_claim_members),
+                         ("INCOMPLETE_EXPECTED_BATCH",2,1,1))
+        self.assertFalse(r.membership_verified)
+        self.assertFalse(r.association_reconstructed)
+        self.assertFalse(r.retention_authority_verified)
+        self.assertEqual(self.verify_batch(expected,withheld=(excluded[0],),
+            not_retained=(excluded[0],)).reason,"CONFLICTING_MEMBER_DISPOSITION")
+        self.assertEqual(self.verify_batch(expected,withheld=("payload:unknown",)).reason,
+                         "INVALID_MEMBER_DISPOSITION")
+        self.assertEqual(self.verify_batch(expected).status,"MATCHED_EXPECTED_BATCH")
+
+    def test_malformed_receipt_rejected_before_store_inspection(self):
+        expected=self.prepare_batch()
+        self.no_custody()
+        for change in (
+            lambda d:d["members"][2].update(key="../outside"),
+            lambda d:d["members"][2].update(size_bytes=True),
+            lambda d:d["members"][2].update(size_bytes=ri.MAX_PLANNED_WRITE_BYTES+1),
+            lambda d:d["members"].extend(d["members"][2:4]),
+            lambda d:d.update(association_profile=ba.LEGACY_PROFILE),
+            lambda d:d.update(context="replay"),
+            lambda d:d["members"][2].update(path="/tmp/outside"),
+        ):
+            doc=json.loads(expected.receipt)
+            change(doc)
+            data=canonical_json(doc)
+            with patch.object(sb,"_inspect",side_effect=AssertionError("unexpected read")):
+                r=self.verify_batch(expected,expected_receipt=data,
+                                    expected_receipt_sha256=sha(data))
+            self.assertEqual(r.status,"REJECTED")
+            self.assertFalse(r.membership_verified)
+        self.no_custody()
+
+    def test_retain_only_batch_is_not_a_physical_projection(self):
+        expected=self.prepare_batch("replay")
+        self.assertEqual(expected.expected_members,2)
+        self.assertEqual(self.apply_batch(expected,"replay").status,"RETAINED_ONLY")
+        r=self.verify_batch(expected)
+        self.assertEqual((r.status,r.matched_members),
+                         ("MATCHED_EXPECTED_BATCH",2))
+        self.assertFalse(r.source_verified)
+        self.assertEqual(r.acquisition_coverage,"UNKNOWN")
+        self.no_projection()
+
+    def test_partial_apply_retry_and_lock(self):
+        expected=self.prepare_batch()
+        with patch.object(ri,"_commit_prepared",side_effect=OSError("interruption")):
+            r=self.apply_batch(expected)
+        self.assertEqual(r.status,"PARTIAL_OR_UNCERTAIN")
+        before=self.verify_batch(expected)
+        self.assertEqual((before.status,before.matched_members,before.not_found_members),
+                         ("INCOMPLETE_EXPECTED_BATCH",2,2))
+        fd=os.open(self.store.root,os.O_RDONLY|os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            self.assertEqual(self.verify_batch(expected).reason,"INTAKE_BUSY")
+        finally:
+            os.close(fd)
+        self.assertEqual(self.apply_batch(expected).status,"IMPORTED")
+        self.assertEqual(self.verify_batch(expected).status,"MATCHED_EXPECTED_BATCH")
+
+    def test_unrelated_records_do_not_turn_selected_check_into_inventory(self):
+        expected=self.prepare_batch()
+        self.assertEqual(self.apply_batch(expected).status,"IMPORTED")
+        extra=row_fixture(self.scope,2,123456790)
+        record_sample(self.store,extra)
+        self.assertEqual(len(list(self.store.observations.glob("*.json"))),2)
+        r=self.verify_batch(expected)
+        self.assertEqual((r.status,r.expected_members,r.matched_members),
+                         ("MATCHED_EXPECTED_BATCH",4,4))
+        self.assertFalse(r.archive_completeness_verified)
 
 
 if __name__ == "__main__":

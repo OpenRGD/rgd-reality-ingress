@@ -60,6 +60,17 @@ COVERAGE_MODIFIED = {BOUNDARY_MODULE, b"scripts/check_live_consolidation.py",
                      b"tests_remediation/test_boundary_artifact.py",
                      b".github/workflows/ri-remediation-01a.yml"}
 COVERAGE_ADDITIONS = {b"docs/RI-REMEDIATION-01C-ADMISSION-COVERAGE.md"}
+MEMBERSHIP_BASE = "c17600ac5b9e5b5168b18891f15946687f41796e"
+MEMBERSHIP_TREE = "7905ab0288b5778825207210daef1ba4511fb369"
+MEMBERSHIP_MODULE = b"src/reality_ingress/sealed_batch.py"
+MEMBERSHIP_APP_BLOB = "e6d6ce34bcac79bac3e9a4a4c71e8b8b50d1eedc"
+MEMBERSHIP_MODIFIED = {b"scripts/check_live_consolidation.py",
+                       b"scripts/check_compat_registry_v02.py",
+                       b"tests_registry/test_compat_registry_v02.py",
+                       b"tests_remediation/test_boundary_artifact.py",
+                       b".github/workflows/ri-remediation-01a.yml"}
+MEMBERSHIP_ADDITIONS = {MEMBERSHIP_MODULE,
+                         b"docs/RI-REMEDIATION-01D-SEALED-BATCH.md"}
 DOC_MODIFIED = {b"scripts/check_live_consolidation.py",
                 b"tests_live_consolidation/test_stored_live_integration.py"}
 DOC_ADDITIONS = {b"docs/RI-CONS-01B-CROSS-OWNER-DOCUMENTATION.md",
@@ -247,6 +258,21 @@ def verify_coverage_scope(expected, current):
     require(len(current) == 146, "unexpected coverage inventory")
 
 
+def verify_membership_scope(expected, current):
+    require(len(expected) == 146, "unexpected membership parent inventory")
+    require(set(expected) <= set(current), "unexpected membership deletion")
+    require(set(current) - set(expected) == MEMBERSHIP_ADDITIONS,
+            "unexpected membership additions")
+    require({p for p in expected if current[p] != expected[p]} ==
+            MEMBERSHIP_MODIFIED, "unexpected membership modifications")
+    require(all(current[p].startswith(b"100644 blob ")
+                for p in MEMBERSHIP_MODIFIED | MEMBERSHIP_ADDITIONS),
+            "membership path mode mismatch")
+    require(current[MEMBERSHIP_MODULE] == b"100644 blob " + MEMBERSHIP_APP_BLOB.encode(),
+            "membership application blob mismatch")
+    require(len(current) == 148, "unexpected membership inventory")
+
+
 def check():
     for ref in (STORED, LIVE, UNION, DOC_MAIN, DOC_HISTORICAL, DOC_UNION, A01B_BASE):
         git("merge-base", "--is-ancestor", ref, "HEAD")
@@ -279,7 +305,12 @@ def check():
             COVERAGE_TREE, "frozen 01B parent tree mismatch")
     boundary = tree(COVERAGE_BASE)
     verify_boundary_scope(prior, boundary)
-    verify_coverage_scope(boundary, tree("HEAD"))
+    git("merge-base", "--is-ancestor", MEMBERSHIP_BASE, "HEAD")
+    require(git("rev-parse", MEMBERSHIP_BASE + "^{tree}").decode().strip() ==
+            MEMBERSHIP_TREE, "frozen 01C parent tree mismatch")
+    coverage = tree(MEMBERSHIP_BASE)
+    verify_coverage_scope(boundary, coverage)
+    verify_membership_scope(coverage, tree("HEAD"))
     # Track content and mode drift in the checkout, not untracked local data.
     git("diff", "--exit-code", "HEAD", "--")
     print("PASS historical CONS-01C scope: 127-blob union and 131-blob main")
@@ -290,6 +321,7 @@ def check():
     print("PASS remediation: 139 original blobs, 133 unchanged, six reviewed changes, three additions")
     print("PASS 01B: 142 parent blobs, 136 unchanged, six modifications, three additions")
     print("PASS 01C: 145 parent blobs, 139 unchanged, six modifications, one addition")
+    print("PASS 01D: 146 parent blobs, 141 unchanged, five modifications, two additions")
     print("Scope: source candidate only. No operational or physical acceptance.")
 
 
