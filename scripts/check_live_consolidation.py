@@ -30,7 +30,7 @@ A01B_ADDITIONS = {b"docs/compatibility/registry.snapshot-2026-12-23.json",
 REMEDIATION_BASE = "4f46a27d2ddb55a24a41a5bc8728d753e1de33aa"
 REMEDIATION_TREE = "72cb098c2f4bd7f07ae854bf67c3750f9bf4d7d9"
 REMEDIATION_APP = b"src/reality_ingress/bounded_intake.py"
-REMEDIATION_APP_BLOB = "b994018d7e5252338e13a5d16a57c7d230304207"
+REMEDIATION_APP_BLOB = "0d75080fc119ca4e73f7e2dab6a869caa76166e3"
 REMEDIATION_MODIFIED = {REMEDIATION_APP, b"tests_intake/test_bounded_intake.py",
                         b"scripts/check_live_consolidation.py",
                         b"scripts/check_integration_stack.py",

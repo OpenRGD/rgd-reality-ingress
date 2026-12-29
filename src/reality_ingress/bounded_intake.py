@@ -7,6 +7,7 @@ No changes to v0.4 record IDs, encoding, or existing CLI.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import errno
 import fcntl
 import hashlib
 import json
@@ -473,14 +474,60 @@ def _existing(path: Path, expected: bytes):
         os.close(fd)
 
 
+def _check_creation_mask():
+    """Linux-only admission; never mutate the process-global umask."""
+    try:
+        # The kernel exposes the current mask without a change/restore window.
+        with open("/proc/self/status", "rb") as status:
+            raw = status.read(65537)
+        _require(len(raw) <= 65536, "CREATION_MODE_UNAVAILABLE")
+        fields = [line.split(b":", 1)[1].strip()
+                  for line in raw.splitlines() if line.startswith(b"Umask:")]
+        _require(len(fields) == 1 and re.fullmatch(rb"[0-7]{4}", fields[0]),
+                 "CREATION_MODE_UNAVAILABLE")
+        mask = int(fields[0], 8)
+        _require(mask <= 0o777, "CREATION_MODE_UNAVAILABLE")
+        _require(not (mask & 0o700), "CREATION_MODE_MASK_UNSUPPORTED")
+    except OSError:
+        raise IntakeError("CREATION_MODE_UNAVAILABLE") from None
+
+
+def _check_creation_parent(fd):
+    """Refuse default ACL inheritance, rather than repairing unknown modes."""
+    try:
+        os.getxattr(fd, "system.posix_acl_default")
+    except OSError as exc:
+        # No default ACL, or filesystem without ACL xattr support.
+        if exc.errno not in (errno.ENODATA, errno.ENOTSUP, errno.EOPNOTSUPP):
+            raise IntakeError("CREATION_ACL_UNAVAILABLE") from None
+    else:
+        raise IntakeError("CREATION_DEFAULT_ACL_UNSUPPORTED")
+
+
 def _preflight_store(store, records):
     _require(type(store) is EvidenceStore and
              store.payloads == store.root / "payloads" and
              store.observations == store.root / "observations",
              "EXPLICIT_LEGACY_STORE_REQUIRED")
+    # Check all relevant parents before removing any attributable stage or
+    # creating a bucket. The caller must keep umask, ACLs and namespace stable
+    # throughout the private quiescent operation; the lock is not an OS sandbox.
+    _check_creation_mask()
     for folder in (store.payloads, store.observations):
         fd = _owner_dir(folder)
-        os.close(fd)
+        try:
+            _check_creation_parent(fd)
+        finally:
+            os.close(fd)
+    for bucket in sorted({record.digest[:2] for record in records}):
+        try:
+            fd = _owner_dir(store.payloads / bucket)
+        except FileNotFoundError:
+            continue
+        try:
+            _check_creation_parent(fd)
+        finally:
+            os.close(fd)
     for record in records:
         payload = _existing(store.payloads / record.digest[:2] / (record.digest + ".bin"),
                             record.payload)
@@ -511,7 +558,7 @@ def _publish_prepared(path, expected):
     """Create-only, recoverable A03 publication; caller holds A03 lock.
 
     No final target is removed or overwritten. A failed stage is retained
-    for the next explicit, hash-bound retry. No global repair or GC.
+    for the next explicit, current-preview-bound retry. No global repair or GC.
     """
     fd = _owner_dir(path.parent)
     try:
@@ -586,10 +633,13 @@ def apply_spool(store: EvidenceStore, directory, scope: SourceScope, completion_
     """Explicit offline commit. Revalidate spool and compare prior preview hash.
 
     Per-record create-only publication, NOT an atomic batch or power-loss
-    transaction. Exact-spool retry may remove only a verified linked stage or
-    an exact target-named A03 stage containing a valid prefix. Never delete a
-    final observation/payload or an unattributed legacy stage. The directory
-    lock coordinates ONLY A03 clients; other writers must be quiescent.
+    transaction. A03 checks the current preview hash and prepared canonical
+    bytes; it does not retain the interrupted raw-spool identity (R002).
+    Recovery may remove only a verified linked stage or a target-named stage
+    containing a valid prefix. Never delete a final observation/payload or
+    an unattributed legacy stage. Private Linux creation policy must remain
+    stable (no owner-bit mask or inherited default ACL). The directory lock
+    coordinates ONLY A03 clients; other writers must be quiescent.
     """
     from dataclasses import replace
     try:

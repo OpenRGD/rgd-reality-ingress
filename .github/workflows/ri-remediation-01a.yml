@@ -43,6 +43,23 @@ jobs:
           }
           (cd "$old" && export PYTHONPATH="$old/src:$old/tests_intake" && python -B scripts/check_live_consolidation.py && python -B -O scripts/check_live_consolidation.py && python -B "$RUNNER_TEMP/ri-r001-probe.py" Characterization.test_R001_payload Characterization.test_R001_envelope && python -B -O "$RUNNER_TEMP/ri-r001-probe.py" Characterization.test_R001_payload Characterization.test_R001_envelope && python -B -m unittest discover -s tests_intake -v && python -B -O -m unittest discover -s tests_intake -v)
           git worktree remove "$old"
+      - name: Review F01 historical counterexamples
+        shell: bash
+        run: |
+          set -euo pipefail
+          review="$RUNNER_TEMP/ri-01a1-probe.py"
+          git show 210fa2a32ea6131771ff432e799c043d23585e2c:research/ri-remediation-01a1/probe.py > "$review" || {
+            git fetch --no-tags origin refs/pull/33/head
+            git show 210fa2a32ea6131771ff432e799c043d23585e2c:research/ri-remediation-01a1/probe.py > "$review"
+          }
+          prior="$RUNNER_TEMP/ri-01a-old"
+          git worktree add --detach "$prior" 943f248801b29be5e807bcd1392cb089153ac934
+          for mode in normal optimized; do
+            flags=(-B)
+            if [ "$mode" = optimized ]; then flags+=(-O); fi
+            (cd "$prior" && PYTHONPATH="$prior/src:$prior/tests_intake" python "${flags[@]}" "$review" Review.test_existing_bucket_restrictive_umask_poison Review.test_new_bucket_restrictive_umask_poison)
+          done
+          git worktree remove "$prior"
       - name: Exact candidate scope and current regression
         shell: bash
         run: |
@@ -55,4 +72,15 @@ jobs:
           for suite in tests_remediation tests_intake tests_integrity tests_registry tests_imu_compat; do
             python -B -m unittest discover -s "$suite" -v
             python -B -O -m unittest discover -s "$suite" -v
+          done
+      - name: Independent review retained controls and F02 on successor
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/src:$GITHUB_WORKSPACE/tests_intake"
+          review="$RUNNER_TEMP/ri-01a1-probe.py"
+          for mode in normal optimized; do
+            flags=(-B)
+            if [ "$mode" = optimized ]; then flags+=(-O); fi
+            python "${flags[@]}" "$review" Review.test_batch_prefix_and_second_envelope Review.test_sync_failure_after_unlink Review.test_observed_write_progress_with_wrong_bytes Review.test_canonical_equivalent_spool_can_recover Review.test_new_stage_conflict_legacy_inode Review.test_unrelated_legacy_stage_remains_visible_to_census
           done

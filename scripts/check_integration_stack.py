@@ -75,7 +75,7 @@ def check():
             # the explicit remediation guard checks the successor and worktree.
             require(git("rev-parse", A01B_PARENT + ":" + path).decode().strip() == sha,
                     "historical a5 blob mismatch")
-            require(git("hash-object", path).decode().strip() == "b994018d7e5252338e13a5d16a57c7d230304207",
+            require(git("hash-object", path).decode().strip() == "0d75080fc119ca4e73f7e2dab6a869caa76166e3",
                     "remediation a5 successor blob mismatch")
         else:
             require(git("hash-object", path).decode().strip() == sha,

@@ -2,6 +2,8 @@
 import hashlib
 import json
 import os
+import errno
+import struct
 from pathlib import Path
 import tempfile
 import unittest
@@ -301,6 +303,99 @@ class Recovery(unittest.TestCase):
         with patch.object(intake,"_MAX_LEGACY_ALIAS_ENTRIES",1):
             self.assertEqual(self.apply(store).reason,"RECOVERY_SCAN_LIMIT")
         self.assertEqual(target.stat().st_nlink,2)
+        self.check_recovered(store)
+
+    def store_snapshot(self, store):
+        # Exclude atime: preflight is allowed to read immutable artifacts.
+        return [(str(p.relative_to(store.root)), p.stat().st_ino,
+                 p.stat().st_mode, p.stat().st_nlink,
+                 p.read_bytes() if p.is_file() else None)
+                for p in sorted(store.root.rglob("*"))]
+
+    def test_creation_mask_rejects_before_any_mutation(self):
+        for preexisting in (False, True):
+            for mask in (0o200, 0o400, 0o100, 0o777):
+                with self.subTest(preexisting=preexisting, mask=oct(mask)):
+                    store = self.store("mask-%s-%o" % (preexisting, mask))
+                    target = self.target(store, ".bin")
+                    if preexisting:
+                        target.parent.mkdir(mode=0o700)
+                    before = self.store_snapshot(store)
+                    old = os.umask(mask)
+                    try:
+                        result = self.apply(store)
+                        # Probe the process mask only in the isolated test.
+                        self.assertEqual(os.umask(mask), mask)
+                    finally:
+                        os.umask(old)
+                    self.assertEqual((result.status, result.reason, result.created),
+                                     ("REJECTED", "CREATION_MODE_MASK_UNSUPPORTED", 0))
+                    self.assertEqual(before, self.store_snapshot(store))
+                    self.check_recovered(store)
+
+    def test_supported_masks_and_residue_not_cleaned_on_refusal(self):
+        store = self.store("residue-mask")
+        self.crash_new(store, "link", ".bin")
+        before = self.store_snapshot(store)
+        old = os.umask(0o200)
+        try:
+            self.assertEqual(self.apply(store).reason, "CREATION_MODE_MASK_UNSUPPORTED")
+        finally:
+            os.umask(old)
+        self.assertEqual(before, self.store_snapshot(store))
+        old = os.umask(0o077)
+        try:
+            self.check_recovered(store)
+        finally:
+            os.umask(old)
+        store = self.store("supported-022")
+        old = os.umask(0o022)
+        try:
+            self.check_recovered(store)
+        finally:
+            os.umask(old)
+
+    def test_actual_default_acl_refused_before_any_mutation(self):
+        # Linux POSIX default ACL: version 2, owner r-x, group/other none.
+        # This is real filesystem state on test-owned dirs, not a mock.
+        acl = struct.pack("<I", 2) + b"".join(
+            struct.pack("<HHI", tag, perm, 0xffffffff)
+            for tag, perm in ((1, 5), (4, 0), (32, 0)))
+        for where in ("payloads", "observations", "bucket"):
+            with self.subTest(where=where):
+                store = self.store("acl-" + where)
+                if where == "bucket":
+                    parent = self.target(store, ".bin").parent
+                    parent.mkdir(mode=0o700)
+                else:
+                    parent = getattr(store, where)
+                try:
+                    os.setxattr(parent, "system.posix_acl_default", acl)
+                except OSError as exc:
+                    if exc.errno in (errno.ENOTSUP, errno.EOPNOTSUPP):
+                        self.skipTest("local filesystem lacks POSIX ACL support")
+                    raise
+                before = self.store_snapshot(store)
+                result = self.apply(store)
+                self.assertEqual((result.status, result.reason),
+                                 ("REJECTED", "CREATION_DEFAULT_ACL_UNSUPPORTED"))
+                self.assertEqual(before, self.store_snapshot(store))
+                self.assertEqual(os.getxattr(parent, "system.posix_acl_default"), acl)
+                os.removexattr(parent, "system.posix_acl_default")
+                self.check_recovered(store)
+
+    def test_unavailable_creation_policy_fails_closed(self):
+        store = self.store("unknown-creation-policy")
+        before = self.store_snapshot(store)
+        with patch.object(intake, "open", create=True, side_effect=OSError("unavailable")):
+            result = self.apply(store)
+        self.assertEqual((result.status, result.reason),
+                         ("REJECTED", "CREATION_MODE_UNAVAILABLE"))
+        with patch.object(os, "getxattr", side_effect=OSError(errno.EACCES, "denied")):
+            result = self.apply(store)
+        self.assertEqual((result.status, result.reason),
+                         ("REJECTED", "CREATION_ACL_UNAVAILABLE"))
+        self.assertEqual(before, self.store_snapshot(store))
         self.check_recovered(store)
 
 
