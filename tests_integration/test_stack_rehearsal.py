@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from reality_ingress.bounded_intake import preview_spool, apply_spool, GENERALIZED
+from reality_ingress import boundary_artifact, sealed_batch
 from reality_ingress.evidence import EvidenceStore
 from reality_ingress.evidence_access import LocalEvidenceReader
 from reality_ingress.integrity_inspection import verify_selected, audit_inventory
@@ -221,6 +222,48 @@ class RehearsalTests(unittest.TestCase):
                 expected_checkpoint_sha256=cp.checkpoint.sha256)
             self.assertEqual(r.status,"REVIEWED",r)
             self.assertFalse(r.live_delivery)
+
+    def test_p01_expected_batch_blocks_review_if_other_record_disappears(self):
+        # The setUp legacy rows pre-exist; do not infer their historical route.
+        # Independently prepared expectation qualifies present strict content.
+        expected = sealed_batch.prepare_expected_batch(self.spool,self.scope,
+            self.completed,context="physical_claimed")
+        self.assertEqual(expected.status,"EXPECTED_BATCH_PREPARED")
+        receipt_folder=self.root/"owner-receipts";receipt_folder.mkdir(mode=0o700)
+        receipt_path=receipt_folder/"expected.json"
+        with os.fdopen(os.open(receipt_path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"wb") as fd:
+            fd.write(expected.receipt);fd.flush();os.fsync(fd.fileno())
+        result=boundary_artifact.apply_boundary_spool(self.store,self.spool,self.scope,
+            self.completed,context="physical_claimed",retain_original=True,
+            expected_spool_sha256=expected.spool_sha256,
+            expected_association_sha256=expected.association_sha256)
+        self.assertEqual((result.status,result.created,result.already_present),
+                         ("IMPORTED",0,2))
+        ch=self.grant()
+        opts=dict(expected_receipt=receipt_path.read_bytes(),
+                  expected_receipt_sha256=expected.receipt_sha256,
+                  owner_batch_inspection_approved=True)
+        def run(**kw):
+            return pilot_review.review_expected_batch_record(self.store,self.reader,
+                self.review,self.owner,ch,self.obs,**dict(opts,**kw))
+        with patch.object(sealed_batch,"verify_expected_batch",
+                          side_effect=AssertionError("unapproved batch read")):
+            self.assertEqual(run(owner_batch_inspection_approved=False).stage,"CONFIGURATION")
+        other=next(obs for obs in self.ids if obs!=self.obs)
+        env=self.store.get_observation(other)
+        (self.store.root/env["evidence"]["payload_ref_str"]).unlink()
+        (self.store.observations/(other+".json")).unlink()
+        self.assertEqual(self.store.verify()["status"],"PASS")
+        with patch.object(self.reader,"read",side_effect=AssertionError("incomplete batch read")):
+            self.assertEqual(run().stage,"BATCH")
+        self.assertEqual(self.review.stats(self.owner)["records"],0)
+        self.assertEqual(boundary_artifact.apply_boundary_spool(self.store,self.spool,self.scope,
+            self.completed,context="physical_claimed",retain_original=True,
+            expected_spool_sha256=expected.spool_sha256,
+            expected_association_sha256=expected.association_sha256).status,"IMPORTED")
+        self.assertEqual(run().status,"REVIEWED")
+        self.assertEqual(run(presentation="REPLAY").status,"DUPLICATE")
+        self.assertEqual(self.review.stats(self.owner)["records"],1)
 
 if __name__=="__main__":
     unittest.main()

@@ -23,7 +23,8 @@ from reality_ingress.evidence_access import LocalEvidenceReader
 from reality_ingress.integrity_inspection import verify_selected
 from reality_ingress.generic import canonical_json
 from reality_ingress.temporal_review import HostClock,TemporalReview
-from scripts.pilot_review import review_record
+from scripts.pilot_review import review_record, review_expected_batch_record
+from reality_ingress import boundary_artifact, sealed_batch
 
 PINS={
     "paky":("ca5fd652d43cdf5298ddf50470c98e0724ac5b5f",
@@ -72,7 +73,12 @@ class PrivateOwnerRehearsal(unittest.TestCase):
                 import test_ri_export as fixture
                 ex=fixture.make_export(folder)
                 ex.offer(*fixture.source_sample(1,1_000_000_000))
-                ex.offer(*fixture.source_sample(2,2_000_000_000))
+                if kind == "imu-a5":
+                    # Actual existing rate selection branch; synthetic inputs.
+                    ex.offer(*fixture.source_sample(2,1_100_000_000))
+                    ex.offer(*fixture.source_sample(3,2_000_000_000))
+                else:
+                    ex.offer(*fixture.source_sample(2,2_000_000_000))
                 report=ex.close()
             self.assertEqual(report["state"],"COMPLETED")
             self.assertEqual(report["written"],2)
@@ -127,6 +133,56 @@ class PrivateOwnerRehearsal(unittest.TestCase):
                                      expected_checkpoint_sha256=proof.checkpoint.sha256)
                 self.assertEqual(repeat.status,"DUPLICATE")
             self.assertEqual(temporal.stats(owner)["records"],2)
+            if kind == "imu-a5":
+                # Same actual source export and completion report; no mocked
+                # writer, no reconstructed digest, no physical origin claim
+                # beyond the historical synthetic fixture's producer label.
+                self.assertEqual(report["skipped_rate"],1)
+                expected=sealed_batch.prepare_expected_batch(folder,scope,report,
+                    context="physical_claimed")
+                self.assertEqual((expected.status,expected.expected_members),
+                                 ("EXPECTED_BATCH_PREPARED",6))
+                custody=tmp/"owner-receipts";custody.mkdir(mode=0o700)
+                path=custody/"expected.json"
+                with os.fdopen(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"wb") as fd:
+                    fd.write(expected.receipt);fd.flush();os.fsync(fd.fileno())
+                selected=EvidenceStore(tmp/"sealed-store")
+                applied=boundary_artifact.apply_boundary_spool(selected,folder,scope,report,
+                    context="physical_claimed",retain_original=True,
+                    expected_spool_sha256=expected.spool_sha256,
+                    expected_association_sha256=expected.association_sha256)
+                self.assertEqual((applied.status,applied.created),("IMPORTED",2))
+                self.assertEqual(applied.coverage.exporter_skipped_rate_claim,1)
+                self.assertEqual(applied.coverage.internal_absent_labels,1)
+                self.assertEqual(applied.coverage.acquisition_coverage,"UNKNOWN")
+                member=sealed_batch.verify_expected_batch(selected,
+                    expected_receipt=path.read_bytes(),
+                    expected_receipt_sha256=expected.receipt_sha256)
+                self.assertEqual((member.status,member.matched_members),
+                                 ("MATCHED_EXPECTED_BATCH",6))
+                self.assertFalse(member.source_verified)
+                reader=LocalEvidenceReader(selected.root,owner=owner)
+                temporal=TemporalReview(owner=owner,
+                    clock=HostClock("synthetic-host","synthetic-domain","synthetic-boot"))
+                # Two observations; review one selected actual producer record.
+                item=sorted(p.stem for p in selected.observations.glob("obs_*.json"))[0]
+                reader.register_evidence(owner,canonical_json(verified_ref_from_store(selected,item)),
+                    purposes=frozenset({"diagnostics"}),retention_seconds=60,
+                    metadata_consent=True,payload_consent=True)
+                ch=reader.grant(owner,item,purpose="diagnostics",payload=True,ttl_seconds=30,max_reads=4)
+                args=dict(expected_receipt=path.read_bytes(),
+                          expected_receipt_sha256=expected.receipt_sha256,
+                          owner_batch_inspection_approved=True)
+                reviewed=review_expected_batch_record(selected,reader,temporal,owner,ch,item,**args)
+                self.assertEqual(reviewed.status,"REVIEWED")
+                self.assertEqual(reviewed.receipt_age_state,"UNKNOWN")
+                self.assertFalse(reviewed.physical_authorized)
+                self.assertEqual(review_expected_batch_record(selected,reader,temporal,
+                    owner,ch,item,presentation="REPLAY",**args).status,"DUPLICATE")
+                self.assertEqual(temporal.stats(owner)["records"],1)
+                print("RI-P01-G1 actual a5 exporter; selected membership 6/6; "
+                      "skipped_rate 1; gap 1; A04-A06 reviewed; replay inert; "
+                      "synthetic-only, physical=false",flush=True)
 
 if __name__=="__main__":
     unittest.main()

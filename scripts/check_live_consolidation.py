@@ -71,6 +71,19 @@ MEMBERSHIP_MODIFIED = {b"scripts/check_live_consolidation.py",
                        b".github/workflows/ri-remediation-01a.yml"}
 MEMBERSHIP_ADDITIONS = {MEMBERSHIP_MODULE,
                          b"docs/RI-REMEDIATION-01D-SEALED-BATCH.md"}
+P01_BASE = "b1f88d14303082980afffa72a0dfef3dc031e91e"
+P01_TREE = "378a971ebb5ebb430c5e03d44fbdbc3c6dd45986"
+P01_BLOBS = {
+    b"scripts/pilot_review.py": b"100644 blob b0d18767af694fb14b8e13b731a63a604b2199da",
+    b"tests_integration/test_stack_rehearsal.py": b"100644 blob f11d0ae0571d73001b520560b03647ab03169150",
+    b"tests_integration_external/test_merged_console.py": b"100644 blob 414d71b23e2889fc0c8a8565b3c4a6d525347416",
+    b"tests_integration_owner/test_private_producer.py": b"100644 blob 200b977f67fb070af0103cb64f9e53c3bfc5e2fc",
+}
+P01_MODIFIED = set(P01_BLOBS) | {b"scripts/check_live_consolidation.py",
+                  b"scripts/check_compat_registry_v02.py",
+                  b"scripts/check_integration_stack.py",
+                  b"tests_registry/test_compat_registry_v02.py"}
+P01_ADDITIONS = {b"docs/RI-P01-CONS-01-PILOT-READINESS.md"}
 DOC_MODIFIED = {b"scripts/check_live_consolidation.py",
                 b"tests_live_consolidation/test_stored_live_integration.py"}
 DOC_ADDITIONS = {b"docs/RI-CONS-01B-CROSS-OWNER-DOCUMENTATION.md",
@@ -273,6 +286,20 @@ def verify_membership_scope(expected, current):
     require(len(current) == 148, "unexpected membership inventory")
 
 
+def verify_p01_scope(expected, current):
+    require(len(expected) == 148, "unexpected P01 parent inventory")
+    require(set(expected) <= set(current), "unexpected P01 deletion")
+    require(set(current) - set(expected) == P01_ADDITIONS,
+            "unexpected P01 additions")
+    require({p for p in expected if current[p] != expected[p]} ==
+            P01_MODIFIED, "unexpected P01 modifications")
+    require(all(current[p].startswith(b"100644 blob ")
+                for p in P01_MODIFIED | P01_ADDITIONS), "P01 mode mismatch")
+    require(all(current[p] == entry for p, entry in P01_BLOBS.items()),
+            "P01 reviewed harness blob mismatch")
+    require(len(current) == 149, "unexpected P01 inventory")
+
+
 def check():
     for ref in (STORED, LIVE, UNION, DOC_MAIN, DOC_HISTORICAL, DOC_UNION, A01B_BASE):
         git("merge-base", "--is-ancestor", ref, "HEAD")
@@ -310,7 +337,12 @@ def check():
             MEMBERSHIP_TREE, "frozen 01C parent tree mismatch")
     coverage = tree(MEMBERSHIP_BASE)
     verify_coverage_scope(boundary, coverage)
-    verify_membership_scope(coverage, tree("HEAD"))
+    git("merge-base", "--is-ancestor", P01_BASE, "HEAD")
+    require(git("rev-parse", P01_BASE + "^{tree}").decode().strip() ==
+            P01_TREE, "frozen 01D parent tree mismatch")
+    membership = tree(P01_BASE)
+    verify_membership_scope(coverage, membership)
+    verify_p01_scope(membership, tree("HEAD"))
     # Track content and mode drift in the checkout, not untracked local data.
     git("diff", "--exit-code", "HEAD", "--")
     print("PASS historical CONS-01C scope: 127-blob union and 131-blob main")
@@ -322,6 +354,7 @@ def check():
     print("PASS 01B: 142 parent blobs, 136 unchanged, six modifications, three additions")
     print("PASS 01C: 145 parent blobs, 139 unchanged, six modifications, one addition")
     print("PASS 01D: 146 parent blobs, 141 unchanged, five modifications, two additions")
+    print("PASS P01: 148 parent blobs, 140 unchanged, eight harness/guard changes, one document; application unchanged")
     print("Scope: source candidate only. No operational or physical acceptance.")
 
 

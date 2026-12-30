@@ -145,7 +145,9 @@ def verify_local(doc):
             guard.verify_boundary_scope(prior, boundary)
             coverage = guard.tree(guard.MEMBERSHIP_BASE)
             guard.verify_coverage_scope(boundary, coverage)
-            guard.verify_membership_scope(coverage, guard.tree("HEAD"))
+            membership = guard.tree(guard.P01_BASE)
+            guard.verify_membership_scope(coverage, membership)
+            guard.verify_p01_scope(membership, guard.tree("HEAD"))
         else:
             require(len(data) <= old.MAX_FILE and old.git_blob_sha1(data) == sha,
                     "historical pin bytes changed")
