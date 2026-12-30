@@ -1,0 +1,41 @@
+name: RI-REMEDIATION-01A.1 independent merge review
+on:
+  pull_request:
+    paths:
+      - "research/ri-remediation-01a1/**"
+      - ".github/workflows/ri-remediation-01a1-review.yml"
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Exact candidate, separate review and test-only delta
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code 4f46a27d2ddb55a24a41a5bc8728d753e1de33aa HEAD -- src contracts pyproject.toml scripts tests_intake tests_remediation tests_registry
+          git worktree add --detach "$RUNNER_TEMP/ri-candidate" 943f248801b29be5e807bcd1392cb089153ac934
+          test "$(git -C "$RUNNER_TEMP/ri-candidate" rev-parse HEAD)" = 943f248801b29be5e807bcd1392cb089153ac934
+          test "$(git -C "$RUNNER_TEMP/ri-candidate" hash-object src/reality_ingress/bounded_intake.py)" = b994018d7e5252338e13a5d16a57c7d230304207
+          (cd "$RUNNER_TEMP/ri-candidate" && python -B scripts/check_integration_stack.py)
+      - name: Independent characterization on exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$RUNNER_TEMP/ri-candidate/src:$RUNNER_TEMP/ri-candidate/tests_intake"
+          python --version
+          python -B research/ri-remediation-01a1/probe.py
+          python -B -O research/ri-remediation-01a1/probe.py
