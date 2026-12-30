@@ -10,7 +10,9 @@ import json
 import re
 
 from reality_ingress.evidence_access import LocalEvidenceReader
-from reality_ingress.integrity_inspection import verify_selected
+from reality_ingress.integrity_inspection import verify_selected, IntegrityCheckpoint
+from reality_ingress.evidence import EvidenceStore
+from reality_ingress import sealed_batch
 from reality_ingress.temporal_review import TemporalReview, PRESENTATIONS
 from reality_ingress.bounded_intake import MAX_LINE_BYTES
 from reality_ingress.generic import SCHEMA_REF
@@ -103,3 +105,55 @@ def review_record(reader, temporal, owner, channel, observation_id, *,
     except (TypeError, ValueError, KeyError):
         return GateResult("BLOCKED", "A06", "INVALID_TEMPORAL_REPORT")
     return GateResult("REVIEWED", "A06", "STORED_EVIDENCE_ONLY")
+
+
+
+def review_expected_batch_record(store, reader, temporal, owner, channel,
+                                 observation_id, *, expected_receipt,
+                                 expected_receipt_sha256,
+                                 owner_batch_inspection_approved=False,
+                                 presentation="ARCHIVE_READ"):
+    """RI-P01 owner diagnostic using independently retained expected bytes.
+
+    The caller must separately approve inspection of ALL selected members and
+    serialize store/policy changes, including retention, for the whole review.
+    This flag is a request, not authenticated access/consent. No A04 grant is
+    minted here. The old selected A04/A05/A06 review still authorizes each read.
+    No atomic cross-component transaction, historical existence or live claim.
+    """
+    if (owner_batch_inspection_approved is not True or
+        type(store) is not EvidenceStore or type(reader) is not LocalEvidenceReader
+        or type(temporal) is not TemporalReview):
+        return GateResult("BLOCKED", "CONFIGURATION", "OWNER_BATCH_INSPECTION_REQUIRED")
+    try:
+        reader.stats(owner)
+        temporal.stats(owner)
+        reader._root_check()
+        if reader._root != store.root or type(presentation) is not str or presentation not in PRESENTATIONS:
+            return GateResult("BLOCKED", "CONFIGURATION", "STORE_OR_PRESENTATION_MISMATCH")
+        receipt, _ = sealed_batch._parse(expected_receipt, expected_receipt_sha256)
+        if receipt["context"] != "physical_claimed":
+            return GateResult("BLOCKED", "BATCH", "PROJECTED_BATCH_REQUIRED")
+        members = receipt["members"]
+        cp = None
+        for i in range(3, len(members), 2):
+            env, payload = members[i], members[i-1]
+            if env["key"] == observation_id:
+                cp = IntegrityCheckpoint(observation_id, SCHEMA_REF, env["sha256"],
+                    env["size_bytes"], payload["sha256"], payload["size_bytes"])
+                break
+        if cp is None:
+            return GateResult("BLOCKED", "BATCH", "OBSERVATION_NOT_IN_EXPECTED_BATCH")
+    except (ValueError, TypeError, KeyError, OSError, RuntimeError, AttributeError):
+        return GateResult("BLOCKED", "CONFIGURATION", "EXPECTED_BATCH_OR_OWNER_INVALID")
+    membership = sealed_batch.verify_expected_batch(store,
+        expected_receipt=expected_receipt,
+        expected_receipt_sha256=expected_receipt_sha256)
+    if membership.status != "MATCHED_EXPECTED_BATCH" or not membership.membership_verified:
+        return GateResult("BLOCKED", "BATCH", membership.reason)
+    try:
+        reader._root_check()
+    except (ValueError, TypeError, OSError, RuntimeError):
+        return GateResult("BLOCKED", "BATCH", "STORE_CHANGED")
+    return review_record(reader, temporal, owner, channel, observation_id,
+        expected_checkpoint_sha256=cp.sha256, presentation=presentation)

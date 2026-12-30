@@ -70,8 +70,21 @@ def check():
     require(changed == set(COMPAT_BLOBS) | {COMPAT_GUARD},
             "unexpected changes beyond explicit RI-IMU-COMPAT-02 successor scope")
     for path, sha in COMPAT_BLOBS.items():
-        require(git("hash-object", path).decode().strip() == sha,
-                "reviewed successor blob mismatch")
+        if path == "src/reality_ingress/bounded_intake.py":
+            # The historical a5 blob is checked on its original tree below;
+            # the explicit remediation guard checks the successor and worktree.
+            require(git("rev-parse", A01B_PARENT + ":" + path).decode().strip() == sha,
+                    "historical a5 blob mismatch")
+            require(git("hash-object", path).decode().strip() == "58c429a975dc460c5278de1c0ba7d8b30ebe49d3",
+                    "01B a5 successor blob mismatch")
+        elif path == "tests_integration_owner/test_private_producer.py":
+            require(git("rev-parse", A01B_PARENT + ":" + path).decode().strip() == sha,
+                    "historical a5 owner rehearsal mismatch")
+            require(git("hash-object", path).decode().strip() == "200b977f67fb070af0103cb64f9e53c3bfc5e2fc",
+                    "P01 owner rehearsal blob mismatch")
+        else:
+            require(git("hash-object", path).decode().strip() == sha,
+                    "reviewed successor blob mismatch")
         require(after.get(path.encode()) == b"100644 blob " + sha.encode(),
                 "reviewed successor tree entry mismatch")
     require(all(after.get(p) == meta for p, meta in before.items()

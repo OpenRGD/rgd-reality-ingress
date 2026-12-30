@@ -97,7 +97,7 @@ class DatedRegistryTests(unittest.TestCase):
             v02.verify_local(changed)
 
     def test_documentary_delta_and_runtime_drift_refusal(self):
-        baseline, current = guard.tree(guard.A01B_BASE), guard.tree("HEAD")
+        baseline, current = guard.tree(guard.A01B_BASE), guard.tree(guard.REMEDIATION_BASE)
         guard.verify_a01b_scope(baseline, current)
         for path in (b"src/reality_ingress/evidence_access.py",
                      b"docs/compatibility/registry.v0.1.json",
@@ -108,6 +108,70 @@ class DatedRegistryTests(unittest.TestCase):
                 changed[path] = b"100644 blob " + b"0"*40
                 with self.assertRaises(guard.ScopeError):
                     guard.verify_a01b_scope(baseline, changed)
+
+    def test_explicit_remediation_scope_refuses_unrelated_or_unpinned_drift(self):
+        before, current = guard.tree(guard.REMEDIATION_BASE), guard.tree(guard.BOUNDARY_BASE)
+        guard.verify_remediation_scope(before, current)
+        for path in (guard.REMEDIATION_APP, b"src/reality_ingress/evidence.py",
+                     b"docs/compatibility/registry.snapshot-2026-12-23.json",
+                     b"unexpected-file"):
+            with self.subTest(path=path):
+                changed = dict(current)
+                changed[path] = b"100644 blob " + b"0"*40
+                with self.assertRaises(guard.ScopeError):
+                    guard.verify_remediation_scope(before, changed)
+
+    def test_explicit_boundary_scope_refuses_unrelated_or_unpinned_drift(self):
+        before, current = guard.tree(guard.BOUNDARY_BASE), guard.tree(guard.COVERAGE_BASE)
+        guard.verify_boundary_scope(before, current)
+        for path in (guard.REMEDIATION_APP, guard.BOUNDARY_MODULE,
+                     b"src/reality_ingress/evidence.py",
+                     b"contracts/consumer-observation-ref.v0.1-candidate.schema.json",
+                     b"unexpected-file"):
+            with self.subTest(path=path):
+                changed = dict(current)
+                changed[path] = b"100644 blob " + b"0"*40
+                with self.assertRaises(guard.ScopeError):
+                    guard.verify_boundary_scope(before, changed)
+
+    def test_explicit_coverage_scope_refuses_unrelated_or_unpinned_drift(self):
+        before, current = guard.tree(guard.COVERAGE_BASE), guard.tree(guard.MEMBERSHIP_BASE)
+        guard.verify_coverage_scope(before, current)
+        for path in (guard.BOUNDARY_MODULE, guard.REMEDIATION_APP,
+                     b"src/reality_ingress/evidence.py",
+                     b"contracts/consumer-observation-ref.v0.1-candidate.schema.json",
+                     b"unexpected-file"):
+            with self.subTest(path=path):
+                changed = dict(current)
+                changed[path] = b"100644 blob " + b"0"*40
+                with self.assertRaises(guard.ScopeError):
+                    guard.verify_coverage_scope(before, changed)
+
+    def test_explicit_membership_scope_refuses_unrelated_or_unpinned_drift(self):
+        before, current = guard.tree(guard.MEMBERSHIP_BASE), guard.tree(guard.P01_BASE)
+        guard.verify_membership_scope(before, current)
+        for path in (guard.MEMBERSHIP_MODULE, guard.BOUNDARY_MODULE, guard.REMEDIATION_APP,
+                     b"src/reality_ingress/evidence.py",
+                     b"contracts/consumer-observation-ref.v0.1-candidate.schema.json",
+                     b"unexpected-file"):
+            with self.subTest(path=path):
+                changed = dict(current)
+                changed[path] = b"100644 blob " + b"0"*40
+                with self.assertRaises(guard.ScopeError):
+                    guard.verify_membership_scope(before, changed)
+
+    def test_explicit_p01_scope_refuses_application_or_harness_drift(self):
+        before, current = guard.tree(guard.P01_BASE), guard.tree("HEAD")
+        guard.verify_p01_scope(before, current)
+        for path in (guard.MEMBERSHIP_MODULE, guard.BOUNDARY_MODULE, guard.REMEDIATION_APP,
+                     b"scripts/pilot_review.py", b"tests_integration_owner/test_private_producer.py",
+                     b"contracts/consumer-observation-ref.v0.1-candidate.schema.json",
+                     b"unexpected-file"):
+            with self.subTest(path=path):
+                changed = dict(current)
+                changed[path] = b"100644 blob " + b"0"*40
+                with self.assertRaises(guard.ScopeError):
+                    guard.verify_p01_scope(before, changed)
 
 
 if __name__ == "__main__":
